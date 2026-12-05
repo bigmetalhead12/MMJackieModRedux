@@ -110,6 +110,35 @@ void Verlet_InitLimb(PhysLimb* target_limb, Vec3f pos, Vec3f vel, f32 limb_mass,
 
 
 /**
+ * @brief Move all phys limbs to the same world position and clear their movement.
+ *
+ * During a physics reset, the actor provides its current attachment position. Each limb starts there 
+ * with matching current and previous positions and zero velocity. The actor can then rebuild its 
+ * phys chains from that position.
+ *
+ * @param gPhysLimbs    Physics object's array of phys limb pointers, including the root
+ * @param limbCount     Number of phys limbs in the array
+ * @param worldPos      World position where the phys limbs should be placed
+ */
+void Verlet_CollapseLimbsToPosition(PhysLimb* gPhysLimbs[], int limbCount, Vec3f worldPos) {
+    const Vec3f zeroVelocity = { 0.f, 0.f, 0.f };
+
+    // Collapse rest of limbs onto a world position
+    for (int i = 0; i < limbCount; i++) {
+        PhysLimb* physLimb = gPhysLimbs[i];
+
+        // Matching positions keep the move to the attachment from carrying into the next step.
+        physLimb->curr_pos = worldPos;
+        physLimb->prev_pos = worldPos;
+
+        // Clear movement saved before the reset.
+        physLimb->curr_vel = zeroVelocity;
+        physLimb->prev_vel = zeroVelocity;
+    }
+}
+
+
+/**
  * @brief Update target phys limb's position based on velocity and force.
  * 
  * Note: This function assumes that delta time (dt) is 1 frame in Majora's Mask.

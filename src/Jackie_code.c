@@ -658,6 +658,7 @@ RECOMP_HOOK("Player_DrawImpl") void on_Player_DrawImpl(PlayState* play, void** s
             for (int i = 0; i < PLAYER_EYES_MAX; i++) {
                 sPlayerEyesTextures[i] = sZoraEyesTextures[i];
             }
+            break;
         case PLAYER_FORM_GORON:
             for (int i = 0; i < PLAYER_EYES_MAX; i++) {
                 sPlayerEyesTextures[i] = sGoronEyesTextures[i];

@@ -18,6 +18,8 @@ DESC:
 #include "proxymm_custom_actor.h"
 #include "math.h"
 #include "customMath.h"
+#include "physics_skeleton.h"
+#include "custom_player_actor.h"
 
 
 /***********************************************************************
@@ -37,12 +39,9 @@ Physics-Related Macros
 #define NOT_PINNED  0
 #define COLLISION_FACTOR    50
 
-#define BELTSTRAPHOOK_CHAIN_COUNT 2
 #define BELTSTRAPHOOK_NUM_BONES_WITH_NO_INWARD_ROT  0
 #define BELTSTRAPHOOK_EXIT_SEARCH_STEPS 12
 #define BELTSTRAPHOOK_SUBSTEPS  1           // One full frame with no substeps
-#define BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT 0
-#define BELTSTRAPHOOK_CAPSULE_CAPACITY 2    // Max # of capsule colliders
 
 
 /*
@@ -183,15 +182,48 @@ extern LinkAnimationHeader gPlayerAnim_link_uma_stop_muti;
 
 /*
 =================
+Set up belt strap hook's joint offsets
+=================
+*/
+// Based on the Fast64 export of gBeltStrapHook.c, indexed by belt strap hook's phys limb.
+static const Vec3s beltStrapHook_defaultJointPos[BELTSTRAPHOOK_BODYPART_MAX] = {
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB1]  = { 174, -34, -364 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB2]  = { 0, 0, -230 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB3]  = { 0, 0, -191 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB4]  = { 0, 0, -234 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB5]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB6]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB7]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB8]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB9]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB10] = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_LEFTLIMB11] = { 0, 0, -252 },
+
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB1]  = { -174, -34, -364 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB2]  = { 0, 0, -230 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB3]  = { 0, 0, -191 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB4]  = { 0, 0, -234 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB5]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB6]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB7]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB8]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB9]  = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB10] = { 0, 0, -254 },
+    [BELTSTRAPHOOK_BODYPART_RIGHTLIMB11] = { 0, 0, -252 },
+};
+
+
+/*
+=================
 Set up Vertical Cloth Chains
 =================
 */
 // Define each vertical cloth chain by first phys limb (pinned), chain length (number of phys
 // limbs in chain, from first pinned phys limb to last unpinned limb), and first phys bone
 // (from root limb to first pinned limb of that chain)
-static const BeltStrapHookLimbChain belt_chains[BELTSTRAPHOOK_CHAIN_COUNT] = {
-    {BELTSTRAPHOOK_BODYPART_LEFTLIMB1, 11, BELTSTRAPHOOK_BONE_ROOT_LEFT_LIMB1, -1.f, 0.f},
-    {BELTSTRAPHOOK_BODYPART_RIGHTLIMB1, 11, BELTSTRAPHOOK_BONE_ROOT_RIGHT_LIMB1, -1.f, 0.f}
+static const PhysLimbChain belt_chains[BELTSTRAPHOOK_CHAIN_COUNT] = {
+    {BELTSTRAPHOOK_BODYPART_LEFTLIMB1, 11, BELTSTRAPHOOK_BONE_ROOT_LEFT_LIMB1, -1.f, 0.f, 0},
+    {BELTSTRAPHOOK_BODYPART_RIGHTLIMB1, 11, BELTSTRAPHOOK_BONE_ROOT_RIGHT_LIMB1, -1.f, 0.f, 0}
 };
 
 
@@ -273,41 +305,73 @@ static PhysSphereCollider* beltStrapHook_potentialCapsulePairs[][2] = {
     { &leftThighSphereCollider, &rightThighSphereCollider }
 };
 
-/*
-=================
-Positions and Directions
-=================
-*/
-// Torso values for setting root for belt strap hooks model and torso sphere collider
-Vec3f torso_globalPos = { (f32)0, (f32)0, (f32)0 };         // World position of player's torso limb
-Vec3s torso_rotate = {0, 0, 0};                             // Rotation value for player's torso (with parent 
-															// limbs' rotations included)
-
-// Belt strap hook's current directional axes 
-static Vec3f beltStrapHook_forwardAxis = {0.f, 0.f, 0.f};
-static Vec3f beltStrapHook_leftAxis = {0.f, 0.f, 0.f};
-static Vec3f beltStrapHook_downAxis = {0.f, 0.f, 0.f};
-static u8 beltStrapHook_dirAxesReady = 0;
-
 
 /*
 =================
-Frame Update Helpers
+Rotation Limits and Reset Settings
 =================
 */
-// Previous frame state values used for substep calculations
-// NOTE: This segment of code was only added for consistency sake with the belt strap hook, which actually does 
-//       use substeps. For belt strap hook, these variables will have no impact on the functionality regarding
-//       physics as a result.
-static u8 beltStrapHook_stepHistoryReady = 0;       // This will always be 0 with no substeps enabled
-static PhysSphereCollider beltStrapHook_prevFrameColliders[BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT];    // Same
-static Vec3f beltStrapHook_previousFrameForward;
-static Vec3f beltStrapHook_previousFrameDown;
-static f32 beltStrapHook_previousSubstepScale;
 
-static s16 beltStrapHook_previousFrameYaw = 0;
+static const PhysChainRotationPreset beltStrapHook_defaultRotation = {
+    .resetAngle = BELTSTRAPHOOK_RESET_ANGLE_DEFAULT,
+    .upperChainLimAngle = BELTSTRAPHOOK_DEFAULT_ROT_LIMIT,
+    .lowerChainLimAngle = BELTSTRAPHOOK_DEFAULT_ROT_LIMIT
+};
+
+static const PhysChainRotationPreset beltStrapHook_kamaroRotation = {
+    .resetAngle = BELTSTRAPHOOK_RESET_ANGLE_KAMARO,
+    .upperChainLimAngle = BELTSTRAPHOOK_KAMARO_UPPER_ROT_LIMIT,
+    .lowerChainLimAngle = BELTSTRAPHOOK_KAMARO_LOWER_ROT_LIMIT
+};
+
+static const PhysChainRotationPreset beltStrapHook_fastRideRotation = {
+    .resetAngle = BELTSTRAPHOOK_RESET_ANGLE_EPONA_RIDING,
+    .upperChainLimAngle = BELTSTRAPHOOK_EPONA_UPPER_ROT_LIMIT,
+    .lowerChainLimAngle = BELTSTRAPHOOK_EPONA_LOWER_ROT_LIMIT
+};
+
+static u8 BeltStrapHook_IsFastRiding(Player* player) {
+    return player->skelAnime.animation == &gPlayerAnim_link_uma_anim_fastrun;
+}
+
+static const PhysChainRotationPresetEntry beltStrapHook_rotationEntries[] = {
+    { BeltStrapHook_IsKamaroDancing, &beltStrapHook_kamaroRotation },
+    { BeltStrapHook_IsFastRiding,    &beltStrapHook_fastRideRotation }
+};
 
 
+/*
+=================
+Set up Physics Object Def for Belt Strap Hook
+=================
+*/
+// This is used as a default phys chain setting for the belt strap hook physics object.
+static const PhysObjectDef beltStrapHook_physDef = {
+    .chains = belt_chains,
+    .chainCount = BELTSTRAPHOOK_CHAIN_COUNT,
+    .defaultJointPos = beltStrapHook_defaultJointPos,
+    .limbCount = BELTSTRAPHOOK_BODYPART_MAX,
+    .rootLimb = BELTSTRAPHOOK_BODYPART_ROOT,
+    .boneCount = BELTSTRAPHOOK_BONE_MAX,
+    .rootPosIndex = BELTSTRAPHOOK_ROOT_POS,
+    .rootRotIndex = BELTSTRAPHOOK_ROOT_ROT,
+    .baseMass = LIMB_MASS,
+    .collisionRadius = BELTSTRAPHOOK_LIMB_COLLIDER_RADIUS,
+    .substeps = BELTSTRAPHOOK_SUBSTEPS,
+	.iterBudget = COLLISION_FACTOR,
+	.exitSearchSteps = BELTSTRAPHOOK_EXIT_SEARCH_STEPS,
+	.maxYawDegrees = BELTSTRAPHOOK_MAX_YAW,
+    .playerAttachmentLimb = PLAYER_LIMB_TORSO,
+    .rootXOffset = -16384,
+    .negateRootZ = 1,
+    .firstBoneRotation = PHYS_FIRST_BONE_ROTATE_XY,
+    .gravity = GRAVITY,
+    .solveOnResetFrame = 0,
+    .defaultRotation = &beltStrapHook_defaultRotation,
+    .rotationEntries = beltStrapHook_rotationEntries,
+    .rotationEntryCount = sizeof(beltStrapHook_rotationEntries) /
+                          sizeof(beltStrapHook_rotationEntries[0]),
+};
 
 
 RECOMP_IMPORT("*", int recomp_printf(const char* fmt, ...));
@@ -368,147 +432,6 @@ RECOMP_HOOK("Player_Init") void BeltStrapHook_on_player_init(Actor* thisx, PlayS
     if (recomp_get_config_u32("change_outfit") && gPlayerBeltStrapHook == NULL) {
         Actor_SpawnAsChildAndCutscene(&play->actorCtx, play, CUSTOM_ACTOR_BELTSTRAPHOOK, 
                                     -367.0f, 0.0f, -245.0f, 0, 0x8000, 0, 0, 0, 0, 0);
-    }
-}
-
-
-/**
- * @brief Initialize one vertical cloth chain of phys limbs of the belt strap hook
- * 
- * This function sets the starting world position and physics state of each phys limb in one vertical
- * chain of phys limbs of the belt strap hook.
- *
- * Keep note that the first phys limb (limbA of every chain) is connected to the same root limb of the
- * elt strap hook. This first phys limb and the root limb are pinned. The rest of the phys limbs hanging 
- * down from the first phys limb are unpinned so that they can move via Verlet Integration.
- *
- * This function also initializes a phys bone using the current phys limb and its parent phys limb.
- *
- * @param this			BeltStrapHook actor
- * @param player		Player actor used for its rotation and velocity
- * @param gPhysLimbs	Array of elt strap hook's phys limbs
- * @param gPhysBones	Array of elt strap hook's phys bones
- * @param startLimb		Index of starting limb of current vertical chain of phys limbs of elt strap hook
- * @param limbCount		Number of phys limbs in the current vertical chain
- * @param startBone		Index of first phys bone of this current vertical chain
- */
-void BeltStrapHook_InitChain(BeltStrapHook* this, Player* player, PhysLimb* gPhysLimbs[], 
-    PhysBone* gPhysBones[], int startLimb, int limbCount, int startBone) {
-    // Set up zero velocity vector to apply to unpinned phys limbs
-    Vec3f noVelocity = {0.f, 0.f, 0.f};
-
-    // Iterate through each row of vertical phys limbs
-    for (int physLimbRow = 0; physLimbRow < limbCount; physLimbRow++) {
-		// Get current phyx limb index based on starting phys limb index and current phys limb row
-        int limbIdx = startLimb + physLimbRow;
-
-		// Calculate where phys limb should be in respect to world space
-        Vec3s rotatedOffset = {0, 0, 0};
-        Vec3f transformVec = {0.f, 0.f, 0.f};
-		
-		// First rotate the distance/offset between current phys limb and parent limb and rotate it by
-		// actor's rotation in world.
-		// Note: default_jointPos describes the distance of current phys limb from its parent phys limb
-        CustomMath_Vec3s_Rotate(&gPhysLimbs[limbIdx]->default_jointPos, &player->actor.shape.rot,
-            &rotatedOffset);
-		// Scale the rotated distance/offset from parent limb to curreent limb based on belt strap hook's
-		// current scale.
-        CustomMath_Vec3s_Scale_ToVec3f(&rotatedOffset, this->actor.scale.x, &transformVec);
-
-        // LimbA (first row of phys limbs) starts from the shared root. Every other PhysLimb starts from 
-		// the previous PhysLimb.
-		int parentIdx;
-		
-		if (physLimbRow == 0) {
-			// The first phys limb in the chain is limbA, so its parent is a root limb shared by other
-			// pinned phys limbs
-			parentIdx = BELTSTRAPHOOK_BODYPART_ROOT;
-		}
-		else {
-			// Every phys limb after LimbA uses the phys limb directly above it as its parent
-			parentIdx = limbIdx - 1;
-		}
-
-		// Calculate current phys limb's world position
-        Math_Vec3f_Sum(&this->bodyPartsPos[parentIdx], &transformVec, &this->bodyPartsPos[limbIdx]);
-		
-		// Initialize the phys limb with verlet integration
-		f32 limbMass = LIMB_MASS * (physLimbRow + 1);		// current phys limb's mass
-
-        // LimbA is the pinned phys limb at the top of this cloth chain of phys limbs.
-        // Assign Jackie's current velocity and mark this phys limb as pinned.
-		if (physLimbRow == 0) {
-			Verlet_InitLimb(gPhysLimbs[limbIdx], this->bodyPartsPos[limbIdx], gBeltStrapHookPhysPlayer.curr_vel,
-				limbMass, PINNED, BELTSTRAPHOOK_LIMB_COLLIDER_RADIUS);
-		}
-        // Every other phys limbs below the first row of phys limbs are unpinned and have no velocity
-		else {
-			Verlet_InitLimb(gPhysLimbs[limbIdx], this->bodyPartsPos[limbIdx], noVelocity,
-				limbMass, NOT_PINNED, BELTSTRAPHOOK_LIMB_COLLIDER_RADIUS);
-		}
-
-        // Create phys bone out of current phys limb and previous/parent phys limb
-        Verlet_InitBone(gPhysBones[startBone + physLimbRow], gPhysLimbs[parentIdx], gPhysLimbs[limbIdx]);
-    }
-}
-
-
-/**
- * @brief Set up initial phys limbs and phys bones
- * 
- * Initialize all of the phys limbs' positions and velocity based on the player's rotation and velocity. Also, 
- * initialize all of the phys bones, which also initializes the distance between every phys limbs.
- * 
- * @param this          Belt strap hook actor
- * @param player        Player actor
- * @param gPhysLimbs    Phys limbs to represent positions for respective belt strap hook standard limbs after 
- *                      verlet
- */
-void BeltStrapHook_SetDefaultBodyPartsPos(BeltStrapHook* this, Player* player, PhysLimb* gPhysLimbs[], 
-    PhysBone* gPhysBones[]) {
-    // Set belt strap hook velocity
-    Vec3f playerVelocity = gBeltStrapHookPhysPlayer.curr_vel;
-
-    /********************************
-     Set up belt strap hook actor
-    ********************************/
-    // Assign Jackie's torso's world position to the belt strap hook's actor's world position
-    Math_Vec3f_Copy(&this->actor.world.pos, &player->bodyPartsPos[PLAYER_BODYPART_TORSO]);
-    // Assign Jackie's shape rotation to the belt strap hook's shape rotation
-    Math_Vec3s_Copy(&this->actor.shape.rot, &player->actor.shape.rot);
-    // Assign Jackie's world rotation to the belt strap hook's world's rotation
-    Math_Vec3s_Copy(&this->actor.world.rot, &player->actor.world.rot);
-
-    /********************************
-     Set up root phys limb
-    ********************************/
-    // Root limb's BodyPartsPos and gPhysLimb positions and velocity
-    // Velocity only gets assigned to root limb
-    // BodyPartsPos keeps track of global XYZ position of each limb
-    Math_Vec3f_Copy(&this->bodyPartsPos[BELTSTRAPHOOK_BODYPART_ROOT], 
-        &player->bodyPartsPos[PLAYER_BODYPART_TORSO]);
-
-    // Initailize the root limb of belt strap hook as pinned phys limb
-    Verlet_InitLimb(gPhysLimbs[BELTSTRAPHOOK_BODYPART_ROOT], this->actor.world.pos, playerVelocity, 
-        LIMB_MASS, PINNED, BELTSTRAPHOOK_LIMB_COLLIDER_RADIUS);
-
-    /********************************
-     Set up root skeleton values
-    ********************************/
-    // Store root world position.
-    Vec3s rootPos_Vec3s = {0, 0, 0};
-    Math_Vec3f_ToVec3s(&rootPos_Vec3s, &this->actor.world.pos);
-    Math_Vec3s_Copy(&this->skelAnime.jointTable[LIMB_ROOT_POS], &rootPos_Vec3s);
-    Math_Vec3s_Copy(&gPhysLimbs[BELTSTRAPHOOK_BODYPART_ROOT]->default_jointPos, &rootPos_Vec3s);
-
-    // Start root rotation at zero.
-    Vec3s newRootJointRot = { 0, 0, 0};
-    Math_Vec3s_Copy(&this->skelAnime.jointTable[LIMB_ROOT_ROT], &newRootJointRot);
-
-    // Initialize every vertical belt chain and its corresponding phys bones.
-    for (int i = 0; i < BELTSTRAPHOOK_CHAIN_COUNT; i++) {
-        BeltStrapHook_InitChain(this, player, gPhysLimbs, gPhysBones, belt_chains[i].startLimb, 
-            belt_chains[i].limbCount, belt_chains[i].startBone);
     }
 }
 
@@ -578,111 +501,6 @@ u8 BeltStrapHook_IsInFirstPerson(PlayState* play, Player* player) {
 
 
 /**
- * @brief Set the default rotational limit for how much upward belt strap hook's chains of phys limbs 
- * can go
- *
- * This function sets the default upward limit for upper and lower belt strap hook phys limbs in 
- * belt strap hook's chains of phys limbs.
- * 
- * @param this  BeltStrapHook actor
- */
-void BeltStrapHook_SetDefaultRotLimitsAndReset(BeltStrapHook* this) {
-    // 0 is directly outward (horizontal) from the torso, positive is upward, negative is downward
-    s16 defaultUpwardLimAngle = CustomMath_DegreeToBinaryAngle(BELTSTRAPHOOK_DEFAULT_ROT_LIMIT);
-
-    // Set rotation limits for the belt strap hook chains
-    this->rotLimits = (BeltStrapHookRotationSettings){
-        // Set default reset angle. This rotation value  will be applied to belt strap hook chains 
-        // when the reset function is called.
-        .resetAngle = BELTSTRAPHOOK_RESET_ANGLE_DEFAULT,
-
-        // Store the default rotation angle limit for both upper limbs and lower limbs of belt strap 
-        // hook chain. Whenever current limit needs to be reset to default rotation limits, these 
-        // default values will be used.
-        .defUpperChainLimAngle = defaultUpwardLimAngle,
-        .defLowerChainLimAngle = defaultUpwardLimAngle,
-
-        // Set the current rotation limit for both upper limbs and lower limbs of belt strap hook chain. 
-        .currUpperChainLimAngle = defaultUpwardLimAngle,
-        .currLowerChainLimAngle = defaultUpwardLimAngle,
-
-        // Set the number of upper bones of the belt strap hook chains that will not have an inward 
-        // rotation. Set to 0 if this feature is to not be used.
-        .numTopBonesWithNoInwardRot = BELTSTRAPHOOK_NUM_BONES_WITH_NO_INWARD_ROT
-    };
-}
-
-
-/**
- * @brief Set reset angle for belt strap hook chains with a given rotation angle
- * 
- * @param this          BeltStrapHook actor
- * @param reset_angle   Reset angle
- */
-void BeltStrapHook_SetResetAngle(BeltStrapHook* this, f32 reset_angle) {
-    this->rotLimits.resetAngle = reset_angle;
-}
-
-
-/**
- * @brief Set reset angle for belt strap hook chains with a given rotation angle
- * 
- * @param this              BeltStrapHook actor
- * @param upper_chain_lim   Rotation limit for upper chains of phys limbs in belt strap hook actor
- * @param lower_chain_lim   Rotation limit for lower chains of phys limbs in belt strap hook actor
- */
-void BeltStrapHook_SetRotLimitAngles(BeltStrapHook* this, f32 upper_chain_lim, f32 lower_chain_lim) {
-    // Update rotation limit angles for upper and lower limbs of BeltStrapHook chains.
-		this->rotLimits.currUpperChainLimAngle = CustomMath_DegreeToBinaryAngle(upper_chain_lim);
-        this->rotLimits.currLowerChainLimAngle = CustomMath_DegreeToBinaryAngle(lower_chain_lim);
-}
-
-
-/**
- * @brief Update the belt strap hook's chains of phys limbs' upward rotational limit and reset angle.
- *
- * This function checks the current animation and updates two components for the belt strap hook's chains 
- * of phys limbs: 
- *
- *	1. Upward rotational limit of belt strap hook's chains
- *
- *	2. Reset angle of belt strap hook's chains
- * 
- * @param this      BeltStrapHook actor
- * @param player    Player instance
- */
-void BeltStrapHook_UpdateRotLimitsAndReset(BeltStrapHook* this, Player* player) {
-	// Restore normal limits and reset angle before applying animation-based changes to limit and reset.
-    BeltStrapHook_SetDefaultRotLimitsAndReset(this);
-	
-	// Check if player is human first.
-	if (player->transformation != PLAYER_FORM_HUMAN) {
-		return;
-	}
-	
-	// Update limit and reset of Jackie's belt strap hook chains during Kamaro dance.
-	if (BeltStrapHook_IsKamaroDancing(player)) {
-		// Update reset angle for Kamaro dance.
-        BeltStrapHook_SetResetAngle(this, BELTSTRAPHOOK_RESET_ANGLE_KAMARO);
-		
-		// Update rotation limit angles for upper and lower limbs of BeltStrapHook chains.
-        BeltStrapHook_SetRotLimitAngles(this,
-            BELTSTRAPHOOK_KAMARO_UPPER_ROT_LIMIT, BELTSTRAPHOOK_KAMARO_LOWER_ROT_LIMIT);
-	}
-	
-	// Update limit and reset of Jackie's belt strap hook chains during Epona fast ride.
-	else if (player->skelAnime.animation == &gPlayerAnim_link_uma_anim_fastrun) {
-		// Update reset angle for Epona fast ride.
-        BeltStrapHook_SetResetAngle(this, BELTSTRAPHOOK_RESET_ANGLE_EPONA_RIDING);
-
-		// Update rotation limit angles for upper and lower limbs of BeltStrapHook chains.
-        BeltStrapHook_SetRotLimitAngles(this,
-            BELTSTRAPHOOK_EPONA_UPPER_ROT_LIMIT, BELTSTRAPHOOK_EPONA_LOWER_ROT_LIMIT);
-	}
-}
-
-
-/**
  * @brief Initialize belt strap hook model and actor along with its limbs
  *
  * This function initializes the belt strap hook model and its custom actor. When doing this, the function also
@@ -698,14 +516,40 @@ void BeltStrapHook_Init(Actor* thisx, PlayState* play) {
         Player* player = GET_PLAYER(play);
         BeltStrapHook* this = (BeltStrapHook*)thisx;
         this->actor.room = -1;
-        this->needsReset = 1;
         this->wasTransformingIntoGiant = 0;
         this->wasGiant = 0;
         this->wasKamaroDancing = 0;
-        BeltStrapHook_SetDefaultRotLimitsAndReset(this);
+
+        // Initialize the physics object state for belt strap hook.
+        // Connect this belt strap hook's working data to its model definition.
+        // The remaining members start at zero, including both readiness flags.
+        this->physics = (PhysObject){
+            .def = &beltStrapHook_physDef,
+            .needsReset = 1,
+            .physLimbs = this->physLimbs,
+            .physBones = this->physBones,
+            .bodyPartsPos = this->bodyPartsPos,
+			.simHistory.ready = 0,
+            .attachment.axesReady = 0,
+			.prevPins = this->prevPins,
+			.targetPins = this->targetPins,
+			.targetLengths = this->targetLengths,
+			.outwardDirs = this->outwardDirs,
+			.outwardReady = this->outwardReady,
+			.preparedCapsules = this->preparedCapsules,
+            .colliderEntries = beltStrapHook_colliderEntries,
+            .colliderEntryCount = beltStrapHook_colliderEntryCount,
+            .potentialPairs = beltStrapHook_potentialCapsulePairs,
+            .potentialPairCount = sizeof(beltStrapHook_potentialCapsulePairs) /
+                sizeof(beltStrapHook_potentialCapsulePairs[0]),
+        };
+
+        // Connect each physics index to the limb or bone stored on this belt strap hook.
+        PhysObject_BindLimbsAndBones(&this->physics, this->limbs, this->bones);
 
         // Initialize with default reset and rotation angle limits.
-        BeltStrapHook_UpdateRotLimitsAndReset(this, player);
+        PhysObject_UpdateRotationSettings(&this->physics, player, player->transformation == PLAYER_FORM_HUMAN, 
+            NULL);
 
         // Initialize settings for every sphere collider entry.
         PhysCol_InitSphereColliderEntries(beltStrapHook_colliderEntries, beltStrapHook_colliderEntryCount);
@@ -713,57 +557,6 @@ void BeltStrapHook_Init(Actor* thisx, PlayState* play) {
         // Initialize pointer to belt strap hook actor and playstate.
         gPlayerBeltStrapHook = this;
         gPlayStateBeltStrapHook = play;
-
-        // Capture default jointPos
-        // I can't think of any way aside from hardcoding, because the standardlimbs' jointPos values
-        // keep getting updated based on its last jointPos values before map reloads.
-        // Values are directly copied from the generated Fast64 model file (in my case, gBeltStrapHookSkel.c)
-        Vec3s left_limb1_jointPos = { 174, -34, -364 };		// Skip the root limb and start with left limb 1
-        Vec3s left_limb2_jointPos = { 0, 0, -230 };
-        Vec3s left_limb3_jointPos = { 0, 0, -191 };
-        Vec3s left_limb4_jointPos = { 0, 0, -234 };
-        Vec3s left_limb5_jointPos = { 0, 0, -254 };
-        Vec3s left_limb6_jointPos = { 0, 0, -254 };
-        Vec3s left_limb7_jointPos = { 0, 0, -254 };
-        Vec3s left_limb8_jointPos = { 0, 0, -254 };
-        Vec3s left_limb9_jointPos = { 0, 0, -254 };
-        Vec3s left_limb10_jointPos = { 0, 0, -254 };
-        Vec3s left_limb11_jointPos = { 0, 0, -252 };
-        Vec3s right_limb1_jointPos = { -174, -34, -364 };	// Right limb 1
-        Vec3s right_limb2_jointPos = { 0, 0, -230 };
-        Vec3s right_limb3_jointPos = { 0, 0, -191 };
-        Vec3s right_limb4_jointPos = { 0, 0, -234 };
-        Vec3s right_limb5_jointPos = { 0, 0, -254 };
-        Vec3s right_limb6_jointPos = { 0, 0, -254 };
-        Vec3s right_limb7_jointPos = { 0, 0, -254 };
-        Vec3s right_limb8_jointPos = { 0, 0, -254 };
-        Vec3s right_limb9_jointPos = { 0, 0, -254 };
-        Vec3s right_limb10_jointPos = { 0, 0, -254 };
-        Vec3s right_limb11_jointPos = { 0, 0, -252 };
-
-        // default_jointPos values for every limb should NEVER change once assigned here
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[1]->default_jointPos, &left_limb1_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[2]->default_jointPos, &left_limb2_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[3]->default_jointPos, &left_limb3_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[4]->default_jointPos, &left_limb4_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[5]->default_jointPos, &left_limb5_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[6]->default_jointPos, &left_limb6_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[7]->default_jointPos, &left_limb7_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[8]->default_jointPos, &left_limb8_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[9]->default_jointPos, &left_limb9_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[10]->default_jointPos, &left_limb10_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[11]->default_jointPos, &left_limb11_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[12]->default_jointPos, &right_limb1_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[13]->default_jointPos, &right_limb2_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[14]->default_jointPos, &right_limb3_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[15]->default_jointPos, &right_limb4_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[16]->default_jointPos, &right_limb5_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[17]->default_jointPos, &right_limb6_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[18]->default_jointPos, &right_limb7_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[19]->default_jointPos, &right_limb8_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[20]->default_jointPos, &right_limb9_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[21]->default_jointPos, &right_limb10_jointPos);
-        Math_Vec3s_Copy(&beltStrapHook_PhysLimbs[22]->default_jointPos, &right_limb11_jointPos);
 
         Actor_SetScale(&this->actor, 0.01f);
         SkelAnime_InitFlex(
@@ -778,7 +571,8 @@ void BeltStrapHook_Init(Actor* thisx, PlayState* play) {
 
         // Verlet Integration starts here
         Verlet_InitPhysPlayer(&gBeltStrapHookPhysPlayer, player);
-        BeltStrapHook_SetDefaultBodyPartsPos(this, player, beltStrapHook_PhysLimbs, beltStrapHook_PhysBones);
+        PhysObject_Init(&this->physics, &this->actor, &player->actor, this->skelAnime.jointTable, 
+            player->bodyPartsPos[PLAYER_BODYPART_HEAD], gBeltStrapHookPhysPlayer.curr_vel);
     }
 }
 
@@ -795,7 +589,7 @@ RECOMP_HOOK("Player_Door_Knob") void BeltStrapHook_ResetOnDoorOpen(PlayState* pl
     }
 
     // If Jackie is human and belt strap hook is being drawn, then make sure to reset belt strap hook shape.
-    gPlayerBeltStrapHook->needsReset = 1;
+    gPlayerBeltStrapHook->physics.needsReset = 1;
 }
 
 
@@ -820,242 +614,6 @@ void BeltStrapHook_Destroy(Actor* thisx, PlayState* play) {
 Belt Strap Hook Update
 =================
 */
-
-
-/**
- * @brief Limit the given phys bone's upward direction (and inward direction if indicated).
- * 
- * This function limits the upward direction and inward direction (if indicated in 'limitInward'
- * argument), of a given phys bone, indicated by its input 'parentPhysLimb' and 'childPhysLimb'. This
- * function is used so that the belt strap hook's phys bones do not exceed its horizontal limit to prevent
- * unwanted flapping behavior of the belt strap hook.
- * 
- * Regarding inward direction of the phys bone, whether the inward direction limit should be applied or
- * not is indicated with the 'limitInward' argument.  When this is '1', then the 'outwardDirVec' is used 
- * as reference to push the phys bone that is going inward towards Jackie's legs back outward.
- * 
- * This function is a manual fix/adjustment on the belt strap hook's physics that sometimes rotate or bend 
- * in extreme or unwanted directions during some animations that have severe movement of Jackie's limbs.
- * 
- * @param parentPhysLimb    Parent phys limb of the target phys bone
- * @param childPhysLimb     Child phys limb of the target phys bone
- * @param outwardDirVec     Outward direction axis of the target phys bone
- * @param limitInward       Flag value indicating if the phys bone has to be pushed outward
- * @param maxUpwardRotLim   Max upward rotation limit for phys bone in chain of phys limbs
- */
-void BeltStrapHook_ApplyBoneRotationLimit(PhysLimb* parentPhysLimb, PhysLimb* childPhysLimb, 
-    Vec3f* outwardDirVec, u8 limitInward, s16 maxUpwardRotLim) {
-    // Commented out for now; May need this for future work where API allows for pinned phys limbs beyond 
-    // the first phys limb of a current chain this function is being used for.
-    /*
-    if (childPhysLimb->pinned) {
-        return;
-    }*/
-
-    // Calculate the direction vector from parent phys limb to child phys limb.
-    Vec3f directionVec = {0.f, 0.f, 0.f};
-    Math_Vec3f_Diff(&childPhysLimb->curr_pos, &parentPhysLimb->curr_pos, &directionVec);
-
-    // Check if the direction vector is valid by checking if it does not have a length of zero.
-    f32 originalLengthSq = Math3D_Vec3fMagnitudeSq(&directionVec);
-    if (originalLengthSq < GREATER_THAN_ZERO2) {
-        return;
-    }
-
-    // This vector will carry the new direction of the phys limb after the limits have been applied.
-    Vec3f adjustedDirVec = {0.f, 0.f, 0.f};
-    Math_Vec3f_Copy(&adjustedDirVec, &directionVec);
-    
-    u8 physBoneAdjusted = 0;        // Flag that indicates if the direction of the phys bone was changed
-
-    /********************************
-     Remove Inward Rotation of Phys Bone
-    ********************************/
-    // This part of the code only runs when indicated via boolean argument limitInward.
-    // To limit the inward motions of the current phys bone (indicated by child phys limb and parent phys
-    // limb), remove the inward rotation from the current direction of the phys bone.
-    // Note: This part of the function is designed specifically for the "upper phys bones" of the current
-    //       chain of phys limbs. There may be use for it for lower phys bones eventually, however, so
-    //       keep that in mind while moving forward.
-    if (limitInward) {
-        // Calculate just how much in the specified outward direction the bone is currently going in.
-        f32 outwardRotAmount = CustomMath_Vec3f_Dot(&adjustedDirVec, outwardDirVec);
-
-        // If the outward rotation amount is negative, that means it's going inward.
-        // Remove the inward direction by subtracting the current direction of the phys bone by its 
-        // outward direction scaled by the outward amount (which is negative, meaning that this is an 
-        // inward direction).
-        if (outwardRotAmount < 0.f) {
-            Vec3f inwardRotAmount = { 0.f, 0.f, 0.f };
-            Math_Vec3f_ScaleAndStore(outwardDirVec, outwardRotAmount, &inwardRotAmount);
-            Math_Vec3f_Diff(&directionVec, &inwardRotAmount, &adjustedDirVec);
-            physBoneAdjusted = 1;
-        }
-    }
-
-    /********************************
-     Remove Upward Rotation of Phys Bone
-    ********************************/
-    // This part of the code runs all the time.
-
-    // This part of the code essentially prevents the current phys bone from rotating beyond the set
-    // upward rotation limit of the belt strap hook's chains of phys limbs. This upward rotation limit is 
-    // provided as an argument in the function 'maxUpwardRotLim'
-
-    // Calculate the downward component of the phys bone's direction relative to belt strap hook.
-    f32 boneDownwardComponent = CustomMath_Vec3f_Dot(&adjustedDirVec, &beltStrapHook_downAxis);
-
-    // If the downward amount of the direction is negative, then that means it's going upward. Remove 
-    // the upward direction by subtracting the current direction of the phys bone by its downward 
-    // direction scaled by its downward amount (which is negative, indicating that this is an upward 
-    // direction).
-    if (boneDownwardComponent < 0.f) {
-        // Bone's vertical amount relative to belt strap hook expressed in world space
-        Vec3f boneVerticalDir = {0.f, 0.f, 0.f};  
-
-        // Bone's horizontal amount relative to belt strap hook expressed in world space
-        Vec3f boneHorizontalDir = {0.f, 0.f, 0.f};
-        
-        // Calculate the component along the torso's down axis.
-        Math_Vec3f_ScaleAndStore(&beltStrapHook_downAxis, boneDownwardComponent, &boneVerticalDir);
-
-        // Remove the vertical component, leaving the torso-relative horizontal direction.
-        Math_Vec3f_Diff(&adjustedDirVec, &boneVerticalDir, &boneHorizontalDir);
-
-        //  Calculate the horizontal component of the phys bone's direction relative to belt strap hook
-        f32 boneHorizontalComponent = sqrtf(Math3D_Vec3fMagnitudeSq(&boneHorizontalDir));
-
-        f32 allowedSin = Math_SinS(maxUpwardRotLim);
-        f32 allowedCos = Math_CosS(maxUpwardRotLim);
-
-        // tan(angle) gives the allowed upward amount.
-        // All supplied angles here are below 90 degrees.
-        f32 minDownLength = (-boneHorizontalComponent) * (allowedSin / allowedCos);
-
-        // Check if the bone is pointing upward beyond the allowed upward angle.
-        if (boneDownwardComponent < minDownLength) {
-            // If the horizontal component of the phys bone's orientation relative to the belt strap hook 
-            // is greater than 0, then preserve the horizontal component of the phys bone while replacing 
-            // the vertical component of the phys bone's orientation relative to the belt strap hook with 
-            // the allowed value.
-            if (boneHorizontalComponent > GREATER_THAN_ZERO) {
-                adjustedDirVec.x = boneHorizontalDir.x + beltStrapHook_downAxis.x * minDownLength;
-                adjustedDirVec.y = boneHorizontalDir.y + beltStrapHook_downAxis.y * minDownLength;
-                adjustedDirVec.z = boneHorizontalDir.z + beltStrapHook_downAxis.z * minDownLength;
-            }
-            // Else, if the horizontal component of the phys bone's orientation relative to the belt strap 
-            // hook is NOT greater than zero, but max upward rotation limb for the chain of phys limbs is 
-            // greater than 0 degrees, then take the phys bone's chain's outward horizontal direction 
-            // vector, tilt it by the max upward rotation limit, and match the phys bone's orientation to
-            // match the chain's tilted orientation.
-            else if (maxUpwardRotLim > 0) {
-                // (outwardDirVec * allowedCos) supplies the horizontal portion.
-                // (-beltStrapHook_downAxis * allowedSin) supplies the upward portion.
-                adjustedDirVec.x = (outwardDirVec->x * allowedCos) - (beltStrapHook_downAxis.x * allowedSin);
-                adjustedDirVec.y = (outwardDirVec->y * allowedCos) - (beltStrapHook_downAxis.y * allowedSin);
-                adjustedDirVec.z = (outwardDirVec->z * allowedCos) - (beltStrapHook_downAxis.z * allowedSin);
-            }
-            // Else, move on with the horizontal direction of the bone.
-            else {
-                Math_Vec3f_Copy(&adjustedDirVec, &boneHorizontalDir);
-            }
-
-            // Indicate in flag that phys bone was adjusted.
-            physBoneAdjusted = 1;
-        }
-    }
-
-    // Leave the function if the phys bone's direction was not adjusted.
-    if (!physBoneAdjusted) {
-        return;
-    }
-
-    // If the phys bone direction was adjusted, then verify if the direction of the phys bone is valid 
-    // (as in, not the length of 0). 
-    f32 allowedLengthSq = Math3D_Vec3fMagnitudeSq(&adjustedDirVec);
-
-    // If the recalculated phys bone direction has the length of zero, then set the phys bone's direction 
-    // as completely downward based on its down direction axis.
-    if (allowedLengthSq < GREATER_THAN_ZERO) {
-        adjustedDirVec = beltStrapHook_downAxis;
-        allowedLengthSq = Math3D_Vec3fMagnitudeSq(&adjustedDirVec);
-    }
-
-    // Rescale the phys bone's length to its original length while preserving its direction.
-    Math_Vec3f_Scale(&adjustedDirVec, sqrtf(originalLengthSq / allowedLengthSq));
-
-    // Change the phys bone's child phys limb's position based on the new direction vector from the phys 
-    // bone's parent phys limb.
-    Math_Vec3f_Sum(&parentPhysLimb->curr_pos, &adjustedDirVec, &childPhysLimb->curr_pos);
-}
-
-
-/**
- * @brief Apply bend limits to every vertical belt strap hook cloth chain of phys limbs.
- *
- * This function goes through each vertical cloth chain and applies 
- * BeltStrapHook_ApplyBoneRotationLimit() to every bone segment in that chain.
- *
- * For each chain, it first determines which world-space direction counts as "outward" based on where 
- * that chain is located around the belt strap hook. After taht, the function walks down the chain one bone 
- * at a time, where the bones are prevented from bending upward relative to the torso. For the first 3 
- * (or other value defined by macro) bones, the phys limbs are also prevented from bending inward.
- *
- * @param gPhysLimbs   Phys limbs of the belt strap hook
- * @param chainStarts  Array containing the starting phys limb index for each chiain of phys limbs
- * @param chainCount   Number of chains in belt strap hook
- */
-void BeltStrapHook_ApplyChainRotationLimits(PhysLimb* gPhysLimbs[], const BeltStrapHookLimbChain chainStarts[],
-    int chainCount, const BeltStrapHookRotationSettings* limits) {
-    // If directional axes of the belt strap hook is not established in the world space yet, then do not run 
-    // this function.
-    if (!beltStrapHook_dirAxesReady) {
-        return;
-    }
-
-    // For each vertical chain of physlimbs, keep its phys bones from bending too far upward or inward, 
-    // depending on where this chain is located in within the belt strap hook and the limits set to the
-    // chains beforehand.
-    for (int currChain = 0; currChain < chainCount; currChain++) {
-        // Get the current chain's starting limb's index
-        int startLimbIdx = chainStarts[currChain].startLimb; // Index of first phys limb in current chain
-
-        // By  default, set the current chain's outward direction as forward of belt strap hook.
-        // If the current chain is one of the front chains of the belt strap hook, then the outward 
-        // direction will stay as forward.
-        Vec3f outwardDir = {0.f, 0.f, 0.f};
-        Math_Vec3f_ScaleAndStore(&beltStrapHook_forwardAxis, -1.f, &outwardDir);
-
-        // Belt chains of phys limbs
-        int boneCount = belt_chains[currChain].limbCount - 1;
-
-        // Limit the current chain's direction so that it is not going upward or inward too much.
-        // The directional axes of the belt strap hook are used to help with this operation.
-        for (int currPhysLimb = 0; currPhysLimb < boneCount; currPhysLimb++) {
-            // Limit the top bones' inward rotation, which is set beforehand in the belt strap hook's
-            // rotation setting's numTopBonesWithNoInwardRot.
-            // Check if this is currently one of the top bones of the current chain.
-            u8 limitInward = (currPhysLimb < limits->numTopBonesWithNoInwardRot);
-            s16 maxUpAngle;
-            
-            // If this is one of the top bones in the current chain, apply the upper chain rotation 
-            // limit.
-            if (limitInward) {
-                maxUpAngle = limits->currUpperChainLimAngle;
-            }
-
-            // Else, if this is NOT one of the top bones, then apply the lower chain rotation limit.
-            else {
-                maxUpAngle = limits->currLowerChainLimAngle;
-            }
-
-            // Apply the rotation limit
-            BeltStrapHook_ApplyBoneRotationLimit(gPhysLimbs[startLimbIdx + currPhysLimb], 
-                gPhysLimbs[startLimbIdx + currPhysLimb + 1], &outwardDir, limitInward, maxUpAngle);
-        }
-    }
-}
-
 
 /**
  * @brief Select collider settings before Jackie is drawn.
@@ -1083,1209 +641,13 @@ RECOMP_HOOK("Player_PostLimbDrawGameplay") void BeltStrapHook_on_Player_PostLimb
     // Get player.
     Player* player = GET_PLAYER(play);
 
-    // If player is null, overcoat is null, or outfit is not set to "Cadet Jackie", then get out.
+    // If player is null, belt strap hook is null, or outfit is not set to "Cadet Jackie", then get out.
     if (actor != &player->actor || gPlayerBeltStrapHook == NULL || !recomp_get_config_u32("change_outfit")) {
         return;
     }
 
-    // Get the current player limb's matrix and position.
-    MtxF* mtx = Matrix_GetCurrent();
-    Vec3f jointPos = {mtx->xw, mtx->yw, mtx->zw};
-
-    // Update every sphere collider attached to this limb.
-    PhysCol_UpdateSphereCentersForLimb(beltStrapHook_colliderEntries, beltStrapHook_colliderEntryCount, 
-        limbIndex);
-
-    // Preserve the existing torso and joint information used by overcoat physics.
-    switch (limbIndex) {
-        case PLAYER_LIMB_TORSO:
-            // Capture the torso's directional axes.
-            beltStrapHook_dirAxesReady = CustomMath_CaptureLimitAxes(mtx, &beltStrapHook_forwardAxis, 
-                &beltStrapHook_leftAxis, &beltStrapHook_downAxis);
-            torso_globalPos = jointPos;
-            Matrix_MtxFToYXZRot(mtx, &torso_rotate, 1);
-            break;
-    }
-}
-
-
-/**
- * @brief Reset specified belt strap hook chain of phys limbs based on its assigned reset angle
- * 
- * This function resets the specified belt strap hook's chain of phys limbs at a previously assigned reset 
- * angle.
- * 
- * The following logic is followed to accomplish this:
- * 
- *  1. Calculate the downward and outward directions of the input chain's current reset angle
- * 
- *  2. For input chain, apply the outward direction to the reset direction.
- * 
- *  3. For input chain, use the chain's calculated outward reset direction to find the new world positions 
- *     of the chain's phys limbs.
- * 
- *  4. Remove all the phys limbs' velocity and previous position info.
- * 
- * @param this          BeltStrapHook actor
- * @param gPhyslimbs    Phys limbs of belt strap hook
- * @param chains        BeltStrapHook chain of phys limbs
- */
-void BeltStrapHook_ResetChain(BeltStrapHook* this, PhysLimb* gPhysLimbs[], 
-    const BeltStrapHookLimbChain* chain) {
-    if (!beltStrapHook_dirAxesReady) {
-        return;
-    }
-
-    // Get belt strap hook's current actor scale.
-    f32 actorScale = fabsf(this->actor.scale.x);
-
-    // Go through specified belt strap hook chain of phys limbs and reset it by calculating where each 
-    // unpinned phys limb in the chain should be placed in 3D space relative to its parent.
-    int startLimb = chain->startLimb;
-    int limbCount = chain->limbCount;
-    
-    /********************************
-     Calculate downward and outward directions of current reset angle
-    ********************************/
-    // Use the current settings unless a specific reset angle was requested.
-    f32 resetAngle = this->rotLimits.resetAngle;
-    s16 resetBinaryAngle = CustomMath_DegreeToBinaryAngle(resetAngle);      // Convert to s16 angle
-
-    // Calculate how much outward direction and upward direction there is in current reset angle.
-    f32 resetOutwardDirScale = Math_CosS(resetBinaryAngle);
-    f32 resetUpwardDirScale  = Math_SinS(resetBinaryAngle);
-
-    // Belt strap hook's downward direction, taken from Jackie's torso orientation.
-    Vec3f beltStrapHookDownDir = beltStrapHook_downAxis;
-    f32 beltStrapHookDownDirLengthSq = Math3D_Vec3fMagnitudeSq(&beltStrapHookDownDir);
-
-    // If belt strap hook's down direction is basically just 0 (extremely slightly greater than 0), then
-    // it has an invalid downward direction. Get out of function.
-    if (beltStrapHookDownDirLengthSq <= GREATER_THAN_ZERO) {
-        return;
-    }
-
-    // Normalize the belt strap hook's downward direciton.
-    Math_Vec3f_Scale(&beltStrapHookDownDir, (1.f / sqrtf(beltStrapHookDownDirLengthSq)));
-
-    // Determine what direction the "outward direction" of current chain would be using the
-    // torso's directional axes found before. Keep in mind that these axes describe the
-    // local axes of the torso/belt strap hook in world space.
-    // Note that "outward" for chains in the belt strap hook's front would be backward.
-    Vec3f outwardDirection = {0.f, 0.f, 0.f};
-    Vec3f sidewaysDirection = {0.f, 0.f, 0.f};
-
-    Math_Vec3f_ScaleAndStore(&beltStrapHook_forwardAxis, chain->resetForwardDirScale, &outwardDirection);
-    Math_Vec3f_ScaleAndStore(&beltStrapHook_leftAxis, chain->resetLeftDirScale, &sidewaysDirection);
-    Math_Vec3f_Sum(&outwardDirection, &sidewaysDirection, &outwardDirection);
-
-    // Validate legitimacy of current outward direction by checking if it's not zero.
-    f32 outwardLengthSquared = Math3D_Vec3fMagnitudeSq(&outwardDirection);
-    if (outwardLengthSquared <= GREATER_THAN_ZERO) {
-        return;
-    }
-
-    // If valid, normalize the calculated outward direction of the current chain of phys limbs.
-    Math_Vec3f_Scale(&outwardDirection, 1.f / sqrtf(outwardLengthSquared));
-
-    /********************************
-     Calculate reset direction of chain in world space
-    ********************************/
-    // With the current chain's outward direction determined, now rotate that chain by its currently 
-    // assigned reset angle.    
-    Vec3f outwardOffset = {0.f, 0.f, 0.f};
-    Vec3f downOffset = {0.f, 0.f, 0.f};
-    Vec3f resetDir = {0.f, 0.f, 0.f};
-
-    // Scale the chain's outward direction based on cosine of reset angle
-    Math_Vec3f_ScaleAndStore(&outwardDirection, resetOutwardDirScale, &outwardOffset);
-
-    // Scale the chain's downward direction based on sine of reset angle.
-    Math_Vec3f_ScaleAndStore(&beltStrapHookDownDir, resetUpwardDirScale, &downOffset);
-
-    // Subtract horizontal outward direction by downward direction of chain
-    // Note that positive reset angles point upward and negative reset angles point downward.
-    Math_Vec3f_Diff(&outwardOffset, &downOffset, &resetDir);
-
-    // Validate current reset value by checking if it's not zero.
-    f32 resetDirLengthSq = Math3D_Vec3fMagnitudeSq(&resetDir);
-    if (resetDirLengthSq <= GREATER_THAN_ZERO) {
-        return;
-    }
-
-    // If valid, normalize the calculated reset direction of the current chain of phys limbs.
-    Math_Vec3f_Scale(&resetDir, 1.f / sqrtf(resetDirLengthSq));
-
-    /********************************
-     Reset all the phys limbs' position in world space based on reset direction
-    ********************************/
-    // Go through each phys limb in the current chain and reset each limb's world position based on 
-    // the calculated reset direction. Start from the first UNPINNED phys limb (in this belt strap 
-    // hook's case, 0 is the pinned phys limb, so skip that).
-    for (int currLimbInChain = 1; currLimbInChain < limbCount; currLimbInChain++) {
-        // Get the current limb's actual index in the entire gPhysLimbs set
-        int currLimbIdx = startLimb + currLimbInChain;
-
-        // Get the parent phys limb and current phys limb from gPhysLimbs
-        PhysLimb* parentPhysLimb = gPhysLimbs[currLimbIdx - 1];
-        PhysLimb* currPhysLimb = gPhysLimbs[currLimbIdx];
-        
-        // Get the default offset of current phys limb from parent phys limb and convert it
-        // to Vec3f value (for calculating its length).
-        Vec3f defaultJointOffset = {currPhysLimb->default_jointPos.x,  currPhysLimb->default_jointPos.y, 
-            currPhysLimb->default_jointPos.z};
-        
-        // Calculate the exact length value of current phys limb's default offset from parent phys limb.
-        f32 physBoneLength = sqrtf(Math3D_Vec3fMagnitudeSq(&defaultJointOffset));
-        f32 worldBoneLength = physBoneLength * actorScale;		// Scale to match ponytail size
-
-        // Calculate offset from parent phys limb to current phys limb
-        Vec3f parentToCurrLimbOffset = {0.f, 0.f, 0.f};
-
-        // Scale the reset direction to the phys bone length. This value should tell how far and in what 
-        // direction in the 3D world space the current phys limb should be in from parent phys limb.
-        Math_Vec3f_ScaleAndStore(&resetDir, worldBoneLength, &parentToCurrLimbOffset);
-
-        // Apply that direction value to the parent phys limb's position in world space.
-        Math_Vec3f_Sum(&parentPhysLimb->curr_pos, &parentToCurrLimbOffset, &currPhysLimb->curr_pos);
-
-        // Store that newly calculated current position of current phys limb to bodyPartsPos.
-        this->bodyPartsPos[currLimbIdx] = currPhysLimb->curr_pos;
-    }
-
-    /********************************
-     Reset velocity and prev position of all phys limbs of belt strap hook
-    ********************************/
-    // Remove velocity and previous position carried over from before the reset.
-    for (int currLimbIdx = 0; currLimbIdx < limbCount; currLimbIdx++) {
-        PhysLimb* currLimb = gPhysLimbs[startLimb + currLimbIdx];
-
-        currLimb->prev_pos = currLimb->curr_pos;		// Reset previous position
-        currLimb->curr_vel = (Vec3f){0.f, 0.f, 0.f};	// Reset current velocity
-        currLimb->prev_vel = (Vec3f){0.f, 0.f, 0.f};	// Reset previous velocity
-    }
-
-    return;
-}
-
-
-/**
- * @brief Reset all belt strap hook chains of phys limbs based on their assigned reset angles
- * 
- * This function resets all belt strap hook's chains of phys limbs at a previously assigned reset angle by 
- * using the ResetChain function for the belt strap hook on all chains of physlimbs of belt strap hook.
- * 
- * @param this          Belt Strap Hook actor
- * @param gPhyslimbs    Phys limbs of belt strap hook
- * @param chains        Belt strap hook chains of phys limbs
- * @param chainCount	Number of all chains of belt strap hook
- */
-void BeltStrapHook_SetResetShape(BeltStrapHook* this, PhysLimb* gPhysLimbs[], 
-    const BeltStrapHookLimbChain chains[], int chainCount) {
-    // Torso-relative directions must be set up for belt strap hook before rebuilding.
-    if (!beltStrapHook_dirAxesReady) {
-        return;
-    }
-	
-    /********************************
-     Reset each vertical cloth chain
-    ********************************/
-    // Go through each belt strap hook chain of phys limbs and reset each of them by calculating where each 
-    // unpinned phys limb in the chain should be placed in 3D space relative to its parent.
-    for (int chainIdx = 0; chainIdx < chainCount; chainIdx++) {
-        BeltStrapHook_ResetChain(this, gPhysLimbs, &chains[chainIdx]);
-    }
-}
-
-
-/**
- * @brief Update the a given belt strap hook chain's respective phys limbs based on Verlet Integration
- *
- * This function takes one of the belt strap hook's chains based on the starting and ending index values.
- * Afterward, the function goes through every phys limb respective to the chain's actual limbs and updates
- * the phys limbs' position based on Verlet Integration.
- * 
- * It is important to note, however, that the pinned and unpinned limbs are handled differently.
- *
- * 1. The pinned limb is not supposed to be impacted by physics since it is pinned. So, it is only positioned
- * 	  and rotated in the world space properly by manually calculating the distance and rotation from its parent
- * 	  limb: the belt strap hook's root limb.
- *
- * 2. The unpinned limbs' positions are more freely updated via this codebase's Verlet Integration function, the
- * 	  Verlet_LimbUpdatePos() function.
- *
- * Keep note that this function only updates the position of phys limbs. The actual rotation of belt strap hook's
- * limbs are done outside of this function based on the phys limbs' positions calculated in this function.
- *
- * @param this			BeltStrapHook actor
- * @param player		Player actor
- * @param apply_force	Force that is to be acted upon the belt strap hook's chain's phys limbs.
- * @param gPhysLimbs	Phys limbs of belt strap hook. 
- */
-void BeltStrapHook_UpdateChain(BeltStrapHook* this, Player* player, Vec3f* apply_force, PhysLimb* gPhysLimbs[], 
-	int chainStartIdx, int chainEndIdx) {
-	for (int i = chainStartIdx; i <= chainEndIdx; i++) {
-		PhysLimb* physLimb = gPhysLimbs[i];
-		
-		// If phys limb is pinned
-		if (physLimb->pinned) {
-			// Save previous position and velocity of phys limb
-			Math_Vec3f_Copy(&physLimb->prev_pos, &physLimb->curr_pos);
-			Math_Vec3f_Copy(&physLimb->prev_vel, &physLimb->curr_vel);
-			
-			// Calculate pinned limb's local offset in world space
-			Vec3f transformVec = { 0.f, 0.f, 0.f };
-			Vec3s rootRotatedOffset = { 0, 0, 0 };
-			Vec3s worldRotatedOffset = { 0, 0, 0 };
-			
-			// Take first phys limb's default joint position (which is just local translation from parent limb
-			// during idle state) and rotate it by the current rotation of the root limb. This gives a rotated
-			// translation vector.
-			CustomMath_Vec3s_Rotate(&physLimb->default_jointPos, &this->skelAnime.jointTable[LIMB_ROOT_ROT],
-				&rootRotatedOffset);
-			// Take the rotated translation vec and rotate it by the player's actor's shape's rotation to make 
-			// the phys limb face the direction of the player. Note that this essentially makes the phys limb's 
-			// translation vec respective to world space rather than just local to its own skeleton
-			CustomMath_Vec3s_Rotate(&rootRotatedOffset, &player->actor.shape.rot, &worldRotatedOffset);
-			// Scale phys limb's rotated world space translation vec from root limb according to model
-			CustomMath_Vec3s_Scale_ToVec3f(&worldRotatedOffset, this->actor.scale.x, &transformVec);
-			
-			// First limb in both left & right chains in belt strap hook starts from the same root, so first
-			// limb in the chain will always take reference from the same belt strap hook root
-			if (i == chainStartIdx) {
-				// Use the translation vec from root limb to phys limb rotated according to world space to
-				// find the new position of belt strap hook's respective actual limb
-				Math_Vec3f_Sum(&this->bodyPartsPos[BELTSTRAPHOOK_BODYPART_ROOT], &transformVec,
-					&this->bodyPartsPos[i]);
-			}
-			/*	// Untested. Also unused because only one limb is pinned in chain
-			else {
-                Math_Vec3f_Sum(&this->bodyPartsPos[i - 1], &transformVec, &this->bodyPartsPos[i]);
-            }*/
-			
-			// Save the calculated new current position of the actual limb into respective phys limb
-			Math_Vec3f_Copy(&physLimb->curr_pos, &this->bodyPartsPos[i]);
-			// Save current velocity to phys limb also
-            Math_Vec3f_Diff(&physLimb->curr_pos, &physLimb->prev_pos, &physLimb->curr_vel);
-		}
-		// For rest of unpinned limbs in chain
-		else {
-            // Apply Verlet integration using Jackie's horizontal velocity to find the new position of unpinned
-			// phys limb
-            Vec3f player_vel = gBeltStrapHookPhysPlayer.curr_vel;
-            player_vel.y = 0.f;
-
-            Verlet_LimbUpdatePos(physLimb, apply_force, &player_vel);
-        }
-	}
-}
-
-
-/**
- * @brief Update the a given pinned phys limb based on the belt strap hook's root limb
- *
- * This function takes a pinned phys limb from the belt strap hook using a given index value and 
- * updates its position in the world space. This is done by taking the phys limb's default joint position, 
- * which describes the translation from the parent limb (root limb of belt strap hook) during belt strap 
- * hook's idle state (-Z). Afterward, this translation vector is rotated based on the belt strap hook's 
- * actor's rotation in the world space.
- *
- * Keep note that this function only updates the position of the pinned phys limb.
- *
- * @param this			Belt strap hook actor
- * @param player		Player actor
- * @param gPhysLimbs	Phys limbs of belt strap hook. 
- * @param pinnedLimbIdx	Pinnned limb
- */
-void BeltStrapHook_UpdatePinnedLimb(BeltStrapHook* this, Player* player, PhysLimb* gPhysLimbs[], 
-    int pinnedLimbIdx) {
-    // Take pinned limb (the first limb of the chain, which is also after root limb).
-    PhysLimb* physLimb = gPhysLimbs[pinnedLimbIdx];
-
-    // Save pinned phys limb's previous position and velocity.
-    Math_Vec3f_Copy(&physLimb->prev_pos, &physLimb->curr_pos);
-    Math_Vec3f_Copy(&physLimb->prev_vel, &physLimb->curr_vel);
-
-    // Calculate pinned limb's offset from the belt strap hook's root.
-    Vec3f transformVec = {0.f, 0.f, 0.f};
-    Vec3s rootRotatedOffset = {0, 0, 0};
-    Vec3s worldRotatedOffset = {0, 0, 0};
-
-    // Take pinned phys limb's default joint position (which is just local translation from parent limb
-	// during idle state) and rotate it by the current rotation of the root limb. This gives a rotated
-	// translation vector.
-    CustomMath_Vec3s_Rotate(&physLimb->default_jointPos, &this->skelAnime.jointTable[LIMB_ROOT_ROT], 
-        &rootRotatedOffset);
-    // Take the rotated translation vec and rotate it by the player's actor's shape's rotation to make 
-	// the phys limb face the direction of the player. Note that this essentially makes the phys limb's 
-	// translation vec respective to world space rather than just local to its own skeleton
-    CustomMath_Vec3s_Rotate(&rootRotatedOffset, &player->actor.shape.rot, &worldRotatedOffset);
-    // Scale phys limb's rotated world space translation vec from root limb according to model
-    CustomMath_Vec3s_Scale_ToVec3f(&worldRotatedOffset, this->actor.scale.x, &transformVec);
-
-    // Apply rotated translation vector to root limb's position to find pinned limb's position
-    Math_Vec3f_Sum(&this->bodyPartsPos[BELTSTRAPHOOK_BODYPART_ROOT],
-        &transformVec, &this->bodyPartsPos[pinnedLimbIdx]);
-    
-    // Save the calculated new current position of the actual limb into respective phys limb
-    Math_Vec3f_Copy(&physLimb->curr_pos, &this->bodyPartsPos[pinnedLimbIdx]);
-    // Save current velocity to phys limb also
-    Math_Vec3f_Diff(&physLimb->curr_pos, &physLimb->prev_pos, &physLimb->curr_vel);
-}
-
-
-/**
- * @brief Update the radii for the colliders set up for belt strap hook.
- * 
- * Note that this function may need to receive some form of array connecting colliders and their
- * radius values together as arguments.
- * 
- * @param player    Player instance
- */
-void BeltStrapHook_UpdateColliderRadii(Player* player) {
-    // Convert the selected radii into current player's actor size.
-    f32 colliderScale = player->actor.scale.x / 0.01f;
-
-    // Initialize colliders radii with preset radii values.
-    f32 torsoRadius = TORSO_COLLIDER_DEFAULT_RADIUS;
-    f32 leftThighBackRadius = LEFTTHIGH_COLLIDER_DEFAULT_RADIUS;
-    f32 rightThighBackRadius = RIGHTTHIGH_COLLIDER_DEFAULT_RADIUS;
-
-	// Update colliders with set radii values and input actor scale. (For belt strap hook, these
-    // colliders' sizes would not change during any animation.)
-    torsoSphereCollider.radius = torsoRadius * colliderScale;
-    leftThighSphereCollider.radius = leftThighBackRadius * colliderScale;
-    rightThighSphereCollider.radius = rightThighBackRadius * colliderScale;
-}
-
-
-/**
- * @brief Solve the belt strap hook's physics across multiple substeps within one rendered frame.
- * 
- * Note, however, that the number of substeps for belt strap hook is 1, so there is no substep
- * between two frames in this case.
- *
- * @param this          Belt strap hook actor
- * @param player        Player instance
- * @param apply_force   Force being applied onto belt strap hook for verlet integration
- * @param gPhysLimbs    All the phys limbs of the belt strap hook
- * @param gPhysBones    All the phys bones of the belt strap hook
- * @param limbsPrevPos  Previous frame's pinned phys limbs' starting position
- * @param chains        Array of starting phys limb indices of each vertical chains of belt strap hook
- * @param chainCount    Number of vertical cloth chains in the belt strap hook
- * @param substepCount  Number of substeps to use for interpolation
- */
-void BeltStrapHook_SolvePhysAtSubsteps(BeltStrapHook* this, Player* player, Vec3f apply_force, 
-    PhysLimb* gPhysLimbs[], PhysBone* gPhysBones[], Vec3f limbsPrevPos[], 
-    const BeltStrapHookLimbChain chains[], int chainCount, PhysSphereCollider* capsulePairs[][2], 
-    int capsuleCount, int substepCount) {
-    /********************************
-     Set number of substeps for solving physics
-    ********************************/
-    int numSubsteps = substepCount;
-    
-    // If number of substeps is inputted to be less than 1, fix it to 1.
-    if (numSubsteps < 1) {
-        numSubsteps = 1;
-    }
-
-    // Set up change in time, where 1 frame is 1 full unit of time.
-    f32 dt = 1.f / numSubsteps;
-
-    /********************************
-     Set up target positions of current frame
-    ********************************/
-    // Store current frame's target world position of each phys limb in current frame.
-	// For pinned limbs, this becomes the target position they move toward across the substeps. This says
-	// where each pinned limb should end up by the end of the frame.
-    Vec3f limbsCurrTargetPos[BELTSTRAPHOOK_BODYPART_MAX];
-
-    // Store target length of each bone for current frame, which says how long each bone should be by the
-	// end of frame
-    static f32 targetBoneLengths[BELTSTRAPHOOK_BONE_MAX];
-
-    // Store pointers to all sphere colliders used by belt strap hook's limbs
-	// Most of these sphere colliders are to be used for capsule colliders
-    // NOTE: No substeps here, so this is only put here for maintaining design consistency with belt strap hook.
-    PhysSphereCollider* colliderPointers[BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT] = {
-        // Nothing here due to no substeps, but this should normally be where the addresses to the 
-        // left/right thigh colliders and torso collider should be.
-    };
-	
-	// For current frame, store each collider's target position and radius for current frame.
-	// Like the limbs, colliders' positions will change every substep.
-	// Colliders' radii would change for capsule colliders with differently-sized sphere colliders.
-    // NOTE: No substeps here, so this is only put here for maintaining design consistency with belt strap hook.
-    PhysSphereCollider beltStrapHook_currFrameTargetColliders[BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT];
-
-    // Set up Jackie's forward, down, and left directions in world space.
-	// The belt strap hook uses these directions to keep its connected cloth chains moving correctly
-	// relative to Jackie's body.
-	// This system is designed for belt strap hook specifically because it has chains of limbs that are horizontally 
-	// connected to each other. So, this directional system is set up to help with both vertical AND 
-	// horizontal constraints, whereas belt strap hook and ponytail only has vertical constraints
-    Vec3f targetForward = {0.f, 0.f, 0.f};
-    Vec3f targetDown = {0.f, 0.f, 0.f};
-    Vec3f targetLeft = {0.f, 0.f, 0.f};
-
-    Math_Vec3f_Copy(&targetForward, &beltStrapHook_forwardAxis);
-    Math_Vec3f_Copy(&targetDown, &beltStrapHook_downAxis);
-    Math_Vec3f_Copy(&targetLeft, &beltStrapHook_leftAxis);
-
-    // Store Jackie's current actor scale as the target scale for this current frame.
-    f32 targetScale = fabsf(this->actor.scale.x);
-
-    // Use measured player world movement for the horizontal response.
-    Vec3f opposingVelocity = gBeltStrapHookPhysPlayer.curr_vel;
-
-    /********************************
-     Save target colliders' state in current frame
-    ********************************/
-    // Collider stuff are not conducted here due to the fact that none of the colliders are changing
-    // positions or sizes or require any interpolation-related changes.
-
-    /********************************
-     Save phys limbs' target positions in current frame
-    ********************************/
-	// Save each phys limb's target world positions at the current frame.
-	// Note: For pinned phys limbs, this position was already set by BeltStrapHook_UpdatePinnedLimb()
-    for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-        if (gPhysLimbs[i]->pinned) {
-            Math_Vec3f_Copy(&limbsCurrTargetPos[i], &gPhysLimbs[i]->curr_pos);
-        }
-    }
-
-    /********************************
-     Initialize previous frame's history
-    ********************************/
-	// If there is no valid previous-frame physics history, use the current frame's target values as both the
-	// previous frame and current frame values
-	// This prevents the first set of substeps from interpolating from outdated or invalid state
-    if (!beltStrapHook_stepHistoryReady) {
-		// Treat each collider's current frame target state as previous frame state
-		// This makes collider start in the correct place instead of moving from unintended positions
-        for (int currSphereCol = 0; currSphereCol < BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT; currSphereCol++) {
-            beltStrapHook_prevFrameColliders[currSphereCol] = beltStrapHook_currFrameTargetColliders[currSphereCol];
-        }
-		
-		// Initialize starting positions of phys limbs
-        for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-			// If the phys limb is pinned and it has no valid previous frame, start this phys limb at its
-			// current frame's target position
-            if (gPhysLimbs[i]->pinned) {
-                limbsPrevPos[i] = limbsCurrTargetPos[i];
-            }
-			// Remove any old Verlet Integration movement from the phys limb by assigning current frame's 
-			// target position as the phys previous position
-            gPhysLimbs[i]->prev_pos = gPhysLimbs[i]->curr_pos;
-        }
-		
-		// Use current frame's target directions (described in world space) and scale as previous frame's
-		// values. This is only done when a valid previous frame does not exist, so the first substeps
-		// do not interpolate from outdated directions or actor scale.
-        Math_Vec3f_Copy(&beltStrapHook_previousFrameForward, &targetForward);
-        Math_Vec3f_Copy(&beltStrapHook_previousFrameDown, &targetDown);
-        beltStrapHook_previousSubstepScale = targetScale;
-
-		// Save the current y-axis rotation along world space as previous frame's y-axis rotation
-        beltStrapHook_previousFrameYaw = this->actor.shape.rot.y;
-    }
-
-    /********************************
-     Skip verlet for certain amount of yaw
-    ********************************/
-	// The turning animation of Jackie (Link, specifically) has her just snap in the direction the control
-	// stick was heading to. This doesn't work well with Verlet integration, which specifically relies on 
-	// actual movement/rotation of Jackie's body.
-	// So, this part handles a situation where the body has to snap to a specific direction in one frame
-	// rather than properly rotate in one direction. If the direction along the y-axis (rotating 
-	// left/right) is greater than what is defined for BELTSTRAPHOOK_MAX_YAW, then the verlet integration is 
-	// skipped for this case.
-	
-	// Convert the max rotation along the y-axis (yaw) into s16 degrees.
-	s16 maxYaw = CustomMath_DegreeToBinaryAngle(BELTSTRAPHOOK_MAX_YAW);
-		
-    // Calculate the change in the belt strap hook's facing angle since the previous frame
-    s16 yawDelta = (s16)(this->actor.shape.rot.y - beltStrapHook_previousFrameYaw);
-
-    // Check if Jackie's turn from previous frame to current frame was over the specified 
-    // BELTSTRAPHOOK_MAX_YAW The current change in yaw will be subtracted by the yaw limit 
-    // BELTSTRAPHOOK_MAX_YAW to determine how much of the rotation should forgo the verlet integration and 
-    // just rotate along the belt strap hook.
-    s16 yawToSkipVerlet = 0;
-    // If current change in yaw is greater than BELTSTRAPHOOK_MAX_YAW, then record how much of the yaw should 
-    // skip the verlet integration.
-    if (yawDelta > maxYaw) {
-        yawToSkipVerlet = yawDelta - maxYaw;
-    }
-    // If current change in yaw is less than the negative of BELTSTRAPHOOK_MAX_YAW, then record how much the
-    // yaw should skip the verlet integration.
-    else if (yawDelta < -maxYaw) {
-        yawToSkipVerlet = yawDelta + maxYaw;
-    }
-
-	// If Jackie's yaw is greater than BELTSTRAPHOOK_MAX_YAW, then show the verlet integration that would 
-    // occur on belt strap hook up to specified BELTSTRAPHOOK_MAX_YAW. Outside of the physics effect, the phys 
-    // limbs along with the colliders are then just rotated around the belt strap hook root limb.
-    if (yawToSkipVerlet != 0) {
-		// Set the belt strap hook root limb as the point where the phys limbs would rotate around.
-        Vec3f limbsPivotPoint = limbsPrevPos[BELTSTRAPHOOK_BODYPART_ROOT];
-
-        // Rotate cloth and its previous position together, essentially skipping the application of verlet
-        // integration on this amount of yaw rotation.
-        for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-            // Pinned phys limb rotation
-            if (gPhysLimbs[i]->pinned) {
-                CustomMath_RotatePointAroundY(&limbsPrevPos[i], &limbsPivotPoint, yawToSkipVerlet);
-            }
-            // Unpinned phys limb rotation (previous position also has to be rotated alongside to avoid
-            // verlet integration caused by change in position, which is also essentially velocity)
-            else {
-                CustomMath_RotatePointAroundY(&gPhysLimbs[i]->curr_pos, &limbsPivotPoint, yawToSkipVerlet);
-                CustomMath_RotatePointAroundY(&gPhysLimbs[i]->prev_pos, &limbsPivotPoint, yawToSkipVerlet);
-            }
-        }
-
-        // Rotate the previous frame's colliders positions and axes also by the same amount
-        for (int currSphereCol = 0; currSphereCol < BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT; currSphereCol++) {
-            CustomMath_RotatePointAroundY(&beltStrapHook_prevFrameColliders[currSphereCol].center, 
-				&limbsPivotPoint, yawToSkipVerlet);
-        }
-
-        // Rotate the forward and down directions of the belt strap hook by the same amount also
-        CustomMath_Vec3f_RotateByY(&beltStrapHook_previousFrameForward, yawToSkipVerlet, 
-			&beltStrapHook_previousFrameForward);
-        CustomMath_Vec3f_RotateByY(&beltStrapHook_previousFrameDown, yawToSkipVerlet, 
-            &beltStrapHook_previousFrameDown);
-    }
-
-    // Only this part of the turn is simulated across substeps
-    s16 remainingYaw = (s16)(yawDelta - yawToSkipVerlet);
-
-    /********************************
-     Calculate Current Frame's Target Bone Lengths
-    ********************************/
-	// Calculate target world space length of every belt strap hook bone for the current frame.
-	// Each target length is based on the bone's default local offset and Jackie's current target scale.
-	// Keep note that while bone length is normally constant, the lengths would actually change if 
-	// Jackie's actor scale changes (e.g. Giant's Mask transformation phase)
-	
-	// Note: Root-LimbA bones are technically irrelevant here and skipped later because they contain only 
-	// pinned limbs.
-    for (int j = 0; j < BELTSTRAPHOOK_BONE_MAX; j++) {
-        Vec3s offset = gPhysBones[j]->limb_b->default_jointPos;
-        f32 x = offset.x;
-		f32 y = offset.y; 
-		f32 z = offset.z;
-        targetBoneLengths[j] = sqrtf(x * x + y * y + z * z) * targetScale;
-    }
-
-    /********************************
-     Solve Verlet Integration Across Substeps (within 1 frame)
-    ********************************/
-	// Instead of solving the verlet integration of limbs from 1 previous frame to current frame, divide
-	// the time between previous frame and current frame into substeps (this is why dt was calculated).
-	// Solving the verlet integration for every substep would allow for a more gradual 
-	// movement/calculation of position changes, helps reduce unwanted clipping or other behavior for the 
-	// belt strap hook.
-	
-	// For each substep:
-	// 1. Interpolate Jackie's actor scale between previous and current frames.
-	// 2. Interpolate collider positions and radii between previous and current frames.
-	// 3. Interpolate the direction references of Jackie.
-	// 4. Update bone lengths to match current substep's interpolated scale.
-	// 5. Move pinned phys limbs toward their current substep target positions (not current frame)
-	// 6. Move unpinned phys limbs using Verlet Integration in substep
-	// 7. Repeatedly solve bone, sideways, movement limit, and collision constraints in current substep.
-	// 8. Recalculate limb velocities from corrected positions in current substep vs previous substep.
-
-    // Prepare the capsule colliders' array.
-    PhysCapsuleCollider preparedCapsules[BELTSTRAPHOOK_CAPSULE_CAPACITY];
-	
-	// Split the current frame into several smaller frames 
-    // Final substep represents the current frame's target state.
-    for (int currSubstep = 0; currSubstep < BELTSTRAPHOOK_SUBSTEPS; currSubstep++) {
-		// Calculate how far this substep is in the range between previous and current frame
-		// For instance, if SUBSTEP is 4 (as in 4 substeps within a frame), then...
-		// substep 0 = 25%, substep 1 = 50%, substep 2 = 75%, substep 3 = 100% 
-        f32 t = (f32)(currSubstep + 1) / BELTSTRAPHOOK_SUBSTEPS;
-		
-		/********************************
-         1. Interpolate actor scale
-        ********************************/
-		// In case there is a change in Jackie's actor size between previous frame and current frame, 
-		// interpolate Jackie's actor scale from the previous frame's scale toward the current frame's
-		// target scale considering the current substep (t)
-        f32 substepScale = beltStrapHook_previousSubstepScale + 
-			((targetScale - beltStrapHook_previousSubstepScale) * t);		// based on interpolation formula
-		
-		// Calculate how much the current substep's scale differs from current frame's target scale.
-		// This ratio is used to scale bone lengths and sideways constraint for this substep.
-        f32 scaleRatio = 1.f;
-		if (targetScale > GREATER_THAN_ZERO) {
-			scaleRatio = substepScale / targetScale;
-		}
-
-		/********************************
-         2. Interpolate colliders' position based on remaining yaw
-        ********************************/
-		// If Jackie's yaw was greater than the specified BELTSTRAPHOOK_MAX_YAW, chances are, there is still
-		// some yaw remaining that needs to be applied to the rotation of the belt strap hook.
-		// However, keep note that by this point, the rotation that we did not want the verlet integration
-		// to be applied to all phys limbs (both pinned and unpinned) has already been dealt with. At this
-		// point, we want to properly rotate the colliders and pinned phys limbs by the rest of the 
-		// remaining yaw (remainingYaw). That way, the verlet integration can be applied to the pinned
-		// phys limbs via movement of the pinned phys limbs caused by the remaining yaw.
-		
-		// At this stage, move each collider to a new position between the previous frame's position and 
-		// the current frame's target position for this current substep (t). When doing this, both
-		// remaining yaw (remainingYaw) from prior and animation-based limb position change are used.
-        for (int currSphereCol = 0; currSphereCol < BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT; currSphereCol++) {
-			// Update colliders' world positions at current substep.
-            CustomMath_InterpolatePosWithRot(&beltStrapHook_prevFrameColliders[currSphereCol].center, 
-				&beltStrapHook_currFrameTargetColliders[currSphereCol].center, 
-				&limbsPrevPos[BELTSTRAPHOOK_BODYPART_ROOT], &limbsCurrTargetPos[BELTSTRAPHOOK_BODYPART_ROOT], 
-				remainingYaw, t, &colliderPointers[currSphereCol]->center);
-
-			// Update the colliders' radii based on their change in position.
-            colliderPointers[currSphereCol]->radius = beltStrapHook_prevFrameColliders[currSphereCol].radius +
-                (beltStrapHook_currFrameTargetColliders[currSphereCol].radius - 
-				beltStrapHook_prevFrameColliders[currSphereCol].radius) * t;
-        }
-
-        // Update each capsule using its endpoints' current substep state.
-        for (int capsuleIdx = 0; capsuleIdx < capsuleCount; capsuleIdx++) {
-            PhysCol_UpdateCapsule(&preparedCapsules[capsuleIdx], capsulePairs[capsuleIdx][0], 
-                capsulePairs[capsuleIdx][1]);
-        }
-		
-		/********************************
-         3. Interpolate directional reference axes
-        ********************************/
-		// Set Jackie's forward and down directions (in world space) to the orientation they should have 
-		// during the current substep. These directions are interpolated between the previous frame's
-		// directional references and the current frame's target directional references of Jackie.
-        if (beltStrapHook_dirAxesReady) {
-            CustomMath_SetSubstepDirAxes(beltStrapHook_previousFrameForward, beltStrapHook_previousFrameDown, 
-                targetForward, targetDown, t, &beltStrapHook_forwardAxis, &beltStrapHook_leftAxis, 
-                &beltStrapHook_downAxis);
-        }
-		
-		/********************************
-         4. Update bone lengths based on current substep
-        ********************************/
-		// Set each bone's length to the properly scaled value for the current substep
-        for (int j = 0; j < BELTSTRAPHOOK_BONE_MAX; j++) {
-            gPhysBones[j]->bone_length = targetBoneLengths[j] * scaleRatio;
-        }
-		
-		/********************************
-         5-6. Move pinned and unpinned phys limbs
-        ********************************/
-		// Update every phys limb of the belt strap hook for the current substep.
-		// Pinned limbs are moved to their interpolated positions according to current substep.
-		// Unpinned limbs are moved using Verlet Integration based on current substep's data.
-        for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-            PhysLimb* currPhysLimb = gPhysLimbs[i];
-			// For pinned phys limb...
-            if (currPhysLimb->pinned) {
-				// Move pinned phys limb to the interpolated position it should have during current substep. 
-                // The root lerps normally since it's the pivot; every other pinned limb orbits around the 
-                // root so large turns sweep instead of cutting through the torso.
-                if (i == BELTSTRAPHOOK_BODYPART_ROOT) {
-                    CustomMath_Vec3f_Lerp(&limbsPrevPos[i], &limbsCurrTargetPos[i], t, 
-                        &currPhysLimb->curr_pos);
-                }
-                else {
-                    CustomMath_InterpolatePosWithRot(&limbsPrevPos[i], &limbsCurrTargetPos[i],
-                        &limbsPrevPos[BELTSTRAPHOOK_BODYPART_ROOT], 
-                        &limbsCurrTargetPos[BELTSTRAPHOOK_BODYPART_ROOT], remainingYaw, t,
-                        &currPhysLimb->curr_pos);
-                }
-            } 
-			// For unpinned limbs...
-			else {
-				// Move unpinned limbs using Verlet integration within this substep
-                Verlet_LimbUpdatePosSubstep(currPhysLimb, &apply_force, &opposingVelocity, dt);
-            }
-        }
-		
-		/********************************
-         7a. Distribute constraint iterations across substeps
-        ********************************/
-		// Divide total number of constraint-solving iterations for one frame (e.g. collider collisions and 
-        // bone length constraints) across all substeps. 
-		// For instance, if COLLISION_FACTOR is 75, which means there is to be 75 constraint-solving
-		// iterations, the 75 total iterations per frame is distibuted across every each substep 
-		// (19 or 18 iterations per substep if number of substeps per frame is 4).
-        int iterations = COLLISION_FACTOR / BELTSTRAPHOOK_SUBSTEPS;
-		
-		// Add an iteration if there is any remaining
-        if (currSubstep < COLLISION_FACTOR % BELTSTRAPHOOK_SUBSTEPS) {
-            iterations++;
-        }
-		
-		// Make sure every substep gets at least one constraint-solving iteration
-        if (iterations < 1) {
-            iterations = 1;
-        }
-		
-		/********************************
-         7b. Solve cloth constraints with calculated iterations for this substep
-        ********************************/
-        // Repeat these corrections 'iterations' number of times for the current substep so the cloth can 
-		// settle into a more stable position.
-		// Each iteration fixes bone lengths, limits sideways stretching between cloth chains horizontally, 
-        // applies upper belt strap hook movement restrictions, and pushes horizontal midpoint between 
-        // cloth limb out of colliders
-        for (int iteration = 0; iteration < iterations; iteration++) {
-
-            // =========== Fix the phys bones' lengths to match its original length ==========
-
-			// Correct every phys bone's length so that it matches the calculated respective target lengths 
-            // for this substep
-            for (int j = 0; j < BELTSTRAPHOOK_BONE_MAX; j++) {
-                PhysBone* bone = gPhysBones[j];
-				// Skip phys bones where both phys limbs are pinned
-                if (bone->limb_a->pinned && bone->limb_b->pinned) {
-                    continue;
-                }
-                // Only solve bone length constraint if two phys limbs in current phys bone are far 
-				// apart beyond calculated length
-                if (Math_Vec3f_DistXYZ(&bone->limb_a->curr_pos, &bone->limb_b->curr_pos) > 
-					GREATER_THAN_ZERO) {
-                    Verlet_BoneConstraint(bone);
-                }
-            }
-
-            // ============== Limit sideways distance of belt strap hook's phys limbs ==============
-			
-			// For each chain of phys limbs in belt strap hook, iterate through each phys limb in a given chain
-			// and limit its horizontal distance from the next chain's respective phys limb so that the
-			// belt strap hook mesh does not stretch too far apart sideways.
-
-            // NOTE: There is no sideways limit for belt strap hook, so this is disabled.
-
-            /*
-            for (int chain = 0; chain < chainCount - 1; chain++) {
-				// Iterating through each phys limb in a current chain of phys limbs
-                for (int row = 1; row < 9; row++) {
-					// Limit the horizontal distance between current phys limb and next chain's phys limb
-					// at the same row by the predetermined horizontal limit defined in sidewaysMaxDistance
-                    BeltStrapHook_LimitSidewaysDistance(
-                        gPhysLimbs[chains[chain] + row], gPhysLimbs[chains[chain + 1] + row],
-                        sidewaysMaxDistance[chain][row] * scaleRatio);
-                }
-				// Last chain is skipped since there is not supposed to be any max distance limit between
-				// two front-most chains in the belt strap hook.
-            }*/
-
-            // ============ Limit the rotation of belt strap hook's chains of phys limbs ============
-			
-			// Limit the direction each upper belt strap hook bone can bend relative to Jackie's body.
-			// In other words, this applies directional constraints to the phys bones to prevent unwanted
-            // physics behavior. It is the most artificial element of this physics project. 
-            // Check function for more details.
-            BeltStrapHook_ApplyChainRotationLimits(gPhysLimbs, chains, chainCount, &this->rotLimits);
-
-            // ============= Push belt strap hook's unpinned phys limbs out of colliders =============
-			
-			// Apply collision correction to all the unpinned phys limbs. If a phys limb position is 
-			// calculated to be inside a collider in this substep, push it back out.
-            for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-				// Skip pinned phys limbs
-                if (gPhysLimbs[i]->pinned) {
-                    continue;
-                }
-				
-				// Take all the colliders and correct the unpinned phys limb's position if they are inside
-                // said colliders.
-                PhysCol_SolveColliderGroup(gPhysLimbs[i], preparedCapsules, capsuleCount, 
-                    beltStrapHook_forwardAxis, BELTSTRAPHOOK_EXIT_SEARCH_STEPS);
-            }
-
-            // ======== Push midpoint of two horizontally neighboring phys limbs out of colliders ========
-			
-			// Check the midpoint between neighboring phys limbs in the same row from a current chain of
-			// phys limbs and the next chain of phys limbs. If that midpoint is inside one of the colliders,
-			// then push the midpoint area back out.
-			// This is done to prevent the cloth model's two chains from clipping through the body.
-
-            // NOTE: There is no need to solve for midpoint for belt strap hook.
-
-            /*
-            for (int chain = 0; chain < chainCount - 1; chain++) {
-				// Check row of current chain and the next chain
-                for (int row = 1; row < 9; row++) {
-					// Take midpoint between current chain's phys limb and next chain's phys limb in current
-					// row and push it out of colliders.
-                    BeltStrapHook_SolveMidpointGroup(
-                        gPhysLimbs[chains[chain] + row], gPhysLimbs[chains[chain + 1] + row], 
-                        capsulePairs, capsuleCount);
-                }
-            }*/
-        }
-
-        /********************************
-         7c. Re-do Collider Corrections for current substep
-        ********************************/
-        for (int currPhysLimbIdx = 0; currPhysLimbIdx < BELTSTRAPHOOK_BODYPART_MAX; currPhysLimbIdx++) {
-            if (!gPhysLimbs[currPhysLimbIdx]->pinned) {
-                PhysCol_SolveColliderGroup(gPhysLimbs[currPhysLimbIdx], preparedCapsules, capsuleCount, 
-                    beltStrapHook_forwardAxis, BELTSTRAPHOOK_EXIT_SEARCH_STEPS);
-            }
-        }
-
-        /********************************
-         8. Recalculate phys limb velocities from corrected positions
-        ********************************/
-        // Recalculate phys limb velocities from corrected positions in current substep vs previous substep.
-        for (int currPhysLimbIdx = 0; currPhysLimbIdx < BELTSTRAPHOOK_BODYPART_MAX; currPhysLimbIdx++) {
-            PhysLimb* currPhysLimb = gPhysLimbs[currPhysLimbIdx];
-
-            // Current velocity of current substep now becomes previous velocity for next substep
-            Math_Vec3f_Copy(&currPhysLimb->prev_vel, &currPhysLimb->curr_vel);    
-
-            // Calculate new velocity for the next upcoming substep.
-            Math_Vec3f_Diff(&currPhysLimb->curr_pos, &currPhysLimb->prev_pos, &currPhysLimb->curr_vel);
-            Math_Vec3f_Scale(&currPhysLimb->curr_vel, 1.f / dt);
-        }
-    }
-
-    /********************************
-     Restore current frame physics state (after all substeps)
-    ********************************/
-    // After all substeps are finished running, restore the exact target values for current frame.
-    // Afterward, save the current frame's collider, directional references, and scale values as previous
-    // frame data that will be used when interpolating for next frame.
-
-    // Restore all colliders to their exact current frame target state then save that state as previous
-    // frame collider state for when the next upcoming frame becomes the current frame.
-    for (int c = 0; c < BELTSTRAPHOOK_SUBSTEP_COLLIDER_COUNT; c++) {
-        *colliderPointers[c] = beltStrapHook_currFrameTargetColliders[c];
-        beltStrapHook_prevFrameColliders[c] = beltStrapHook_currFrameTargetColliders[c];
-    }
-
-    // Restore all pinned phys limbs to their current frame's target world positions
-    for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-        if (gPhysLimbs[i]->pinned) {
-            gPhysLimbs[i]->curr_pos = limbsCurrTargetPos[i];
-        }
-    }
-
-    // Restore every bone to its exact target length for the current frame.
-    for (int j = 0; j < BELTSTRAPHOOK_BONE_MAX; j++) {
-        gPhysBones[j]->bone_length = targetBoneLengths[j];
-    }
-
-    // Restore Jackie's directional references back to current frame's original directional references
-    Math_Vec3f_Copy(&beltStrapHook_forwardAxis, &targetForward);
-    Math_Vec3f_Copy(&beltStrapHook_downAxis, &targetDown);
-    Math_Vec3f_Copy(&beltStrapHook_leftAxis, &targetLeft);
-
-    // Save current frame's directional references and scale as previous frame's values for next frame
-    Math_Vec3f_Copy(&beltStrapHook_previousFrameForward, &targetForward);
-    Math_Vec3f_Copy(&beltStrapHook_previousFrameDown, &targetDown);
-    beltStrapHook_previousSubstepScale = targetScale;
-    beltStrapHook_previousFrameYaw = this->actor.shape.rot.y;
-
-    // Raise flag that substep are done running and previous frame's values are now fully established
-    // for next frame to use for physics operations
-    beltStrapHook_stepHistoryReady = 1;
-}
-
-
-/**
- * @brief Update the positions of phys limbs of belt strap hook based on verlet integration
- * 
- * This function directly modifies the position of every phys limb of the belt strap hook using verlet 
- * integration. It uses the following to calculate the position of every phys limb for the frame:
- * 
- * 1. Player's current position, rotation, velocity, and actor scale
- * 
- * 2. Current and previous positions of belt strap hook's phys limbs
- * 
- * 3. Pinned phys limb positins based on the belt strap hook's root limb
- * 
- * 4. Length of phys bones containing two phys limbs as endpoints
- * 
- * 5. Maximum sideways horizontal distance between neighboring cloth chains of phys limbs
- * 
- * 6. Collision with colliders assigned to Jackie for belt strap hook
- * 
- * 7. Artificial directional constraints that restrict how the belt strap hook can move relative to player
- * 
- * The function also calculates the belt strap hook's current size based on the player's actor's size 
- * every substep, which are basically smaller frames divided from a single frame.
- * 
- * @param this          BeltStrapHook actor
- * @param player        Player actor
- * @param apply_force   Net force applied to belt strap hook which causes change in position via Verlet 
- *                      Integration
- * @param gPhysLimbs    Phys limbs of the belt strap hook
- * @param gPhysBones    Phys bones of the belt strap hook
- */
-void BeltStrapHook_UpdateBodyPartsPos(BeltStrapHook* this, Player* player, Vec3f apply_force, 
-	PhysLimb* gPhysLimbs[], PhysBone* gPhysBones[]) {
-    // Apply rotation limit and reset before doing anything else.
-    BeltStrapHook_UpdateRotLimitsAndReset(this, player);
-
-    // Save Jackie's previous position as belt strap hook's previous position
-    Math_Vec3f_Copy(&this->actor.prevPos, &player->actor.prevPos);
-
-	/********************************
-     Reset phys limbs after map change
-    ********************************/
-    // Rebase all phys limbs' positions after entering a new map so old physics state does not cause the 
-    // belt strap hook to jump or move unpredictably
-    if (this->needsReset) {
-        Verlet_InitPhysPlayer(&gBeltStrapHookPhysPlayer, player);
-        this->needsReset = 0;
-        beltStrapHook_stepHistoryReady = 0;
-
-        // Reset belt strap hook root directly to player's current torso position
-        Math_Vec3f_Copy(&gPhysLimbs[BELTSTRAPHOOK_BODYPART_ROOT]->curr_pos, &torso_globalPos);
-        Math_Vec3f_Copy(&gPhysLimbs[BELTSTRAPHOOK_BODYPART_ROOT]->prev_pos, &torso_globalPos);
-
-        // Collapse the rest of the belt strap hook limbs onto the torso temporarily
-        for (int i = BELTSTRAPHOOK_BODYPART_ROOT; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-            Math_Vec3f_Copy(&gPhysLimbs[i]->curr_pos, &torso_globalPos);
-            Math_Vec3f_Copy(&gPhysLimbs[i]->prev_pos, &torso_globalPos);
-
-            // Remove velocity carried over from previous map
-            Vec3f zero_velocity = { (f32)0, (f32)0, (f32)0 };
-            Math_Vec3f_Copy(&gPhysLimbs[i]->curr_vel, &zero_velocity);      // current vel
-            Math_Vec3f_Copy(&gPhysLimbs[i]->prev_vel, &zero_velocity);      // previous vel
-        }
-        return;
-    }
-
-    // Save all of belt strap hook phys limbs' previous frame's world positions.
-    // This is necessary because the belt strap hook interpolates pinned phys limbs' positions across 
-    // multiple substeps instead of moving them directly from one frame position to the next.
-    static Vec3f pinnedLimbsPrevPos[BELTSTRAPHOOK_BODYPART_MAX];
-    for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-        pinnedLimbsPrevPos[i] = gPhysLimbs[i]->curr_pos;
-    }
-
-	/********************************
-     Sync belt strap hook actor with Jackie
-    ********************************/
-    // Match Jackie's scale so belt strap hook actor scales correctly with giant's mask transformation
-    Math_Vec3f_Copy(&this->actor.scale, &player->actor.scale);
-
-    // Assign belt strap hook actor's position to Jackie's torso limb's position
-    Math_Vec3f_Copy(&this->actor.world.pos, &torso_globalPos);
-
-    // Make belt strap hook actor face the same general direction as Jackie
-    Math_Vec3s_Copy(&this->actor.shape.rot, &player->actor.shape.rot);
-
-	/********************************
-     Set root position
-    ********************************/
-    // Set belt strap hook's root limb's bodyPartsPos (world position) to torso's world position
-    Math_Vec3f_Copy(&this->bodyPartsPos[BELTSTRAPHOOK_BODYPART_ROOT], &torso_globalPos);
-	
-	// Copy world position of belt strap hook's root limb to the root phys limb
-    Math_Vec3f_Copy(&gPhysLimbs[BELTSTRAPHOOK_BODYPART_ROOT]->curr_pos, &this->actor.world.pos);
-
-    // Set belt strap hook actor's jointTable root position
-    Vec3s newRootJointPos = { 0, 0, 0};
-    Math_Vec3s_Copy(&this->skelAnime.jointTable[LIMB_ROOT_POS], &newRootJointPos);
-	
-	/********************************
-     Calculate root rotation
-    ********************************/
-    // Convert Jackie's animated torso rotation into belt strap hook root's coordinate system.
-    Vec3s newRootJointRot = { 0, 0, 0};
-    newRootJointRot.x = -16384 + torso_rotate.z;
-    newRootJointRot.y = -16384 + torso_rotate.y - this->actor.shape.rot.y;
-    newRootJointRot.z = -torso_rotate.x;
-
-	// Store the final root rotation used by the belt strap hook skeleton
-    Math_Vec3s_Copy(&this->skelAnime.jointTable[LIMB_ROOT_ROT], &newRootJointRot);
-
-    /********************************
-     Set up pinned chain anchors
-    ********************************/
-    for (int currChain = 0; currChain < BELTSTRAPHOOK_CHAIN_COUNT; currChain++) {
-        BeltStrapHook_UpdatePinnedLimb(this, player, gPhysLimbs, belt_chains[currChain].startLimb);
-    }
-
-    /********************************
-     Update body colliders' size
-    ********************************/
-    PhysCol_UpdateSphereRadii(beltStrapHook_colliderEntries, beltStrapHook_colliderEntryCount, 
-        (player->actor.scale.x / 0.01f));
-
-    /********************************
-     Set up sideways cloth connections for horizontal distance limits
-    ********************************/
-    // There are no sideways limits to consider for belt strap hook, as this only cosists of
-    // two chains of phys limbs that do not need to be a specific distance from one another.
-
-    /********************************
-     Set up capsule colliders with sphere collider pairs
-    ********************************/
-    // Two sphere colliders are paired together to create a capsule collider
-    // Capsule colliders essentially cover the hips and legs to prevent the belt strap hook from clipping
-    // through Jackie's body between individual sphere colliders.
-    PhysSphereCollider* capsulePairs[BELTSTRAPHOOK_CAPSULE_CAPACITY][2];
-
-    s16 potentialPairCount = sizeof(beltStrapHook_potentialCapsulePairs) /
-        sizeof(beltStrapHook_potentialCapsulePairs[0]);
-
-    s16 capsuleCount = PhysCol_BuildActiveCapsulePairs(beltStrapHook_potentialCapsulePairs, 
-        potentialPairCount, capsulePairs);
-
-    /********************************
-     Calculate horizontal distance limits
-    ********************************/
-    // There are no sideways limits to consider for belt strap hook, as this only cosists of
-    // two chains of phys limbs that do not need to be a specific distance from one another.
-
-    /********************************
-     Reset belt strap hook's phys limbs' positions after physics reset
-    ********************************/
-    // If there is no valid previous frame physics values, then reset the unpinned phys limbs into
-    // valid pre-set cloth shape before starting the substep simulation
-    // If there is no valid previous frame physics values, then reset the unpinned phys limbs into
-    // valid pre-set cloth shape before starting the substep simulation
-    if (!beltStrapHook_stepHistoryReady) {
-        // Wait until Jackie's torso direction references are set, since they are needed to
-        // reset the belt strap hook's shape
-        if (!beltStrapHook_dirAxesReady) {
-            return;
-        }
-        
-        // Reset the belt strap hook's chains of phys limbs based on previously assigned reset angle.
-        BeltStrapHook_SetResetShape(this, gPhysLimbs, belt_chains, BELTSTRAPHOOK_CHAIN_COUNT);
-
-        // Use the reset phys limb positions as starting positions for the upcoming substep
-        // physics operations
-        for (int i = 0; i < BELTSTRAPHOOK_BODYPART_MAX; i++) {
-            pinnedLimbsPrevPos[i] = gPhysLimbs[i]->curr_pos;
-        }
-    }
-
-    /********************************
-     Physics Operations with Substeps
-    ********************************/
-    // Run the physics operations (e.g. position changes, constraints, etc.) across multiple
-    // substeps.
-    BeltStrapHook_SolvePhysAtSubsteps(this, player, apply_force, gPhysLimbs, gPhysBones, 
-        pinnedLimbsPrevPos, belt_chains, BELTSTRAPHOOK_CHAIN_COUNT, capsulePairs, capsuleCount,
-        BELTSTRAPHOOK_SUBSTEPS);
-}
-
-
-/**
- * @brief Rotate a single chain in belt strap hook
- *
- * This function takes the phys bones and the actual bones from a chain of the belt strap hook actor using index 
- * values that indicate the start and end of the chain of bones.
- * 
- * Note that this function is unique for belt strap hook in that it makes the belt strap hooks behave like
- * straps rather than something that is being directly extended from the belt strap hook.
- *
- * @param this				BeltStrapHook actor
- * @param gPhysBones		List of phys bones
- * @param chainStartIdx		Index value that indicates the starting bone of the chain of belt strap hook
- * @param chainEndIdx		Index value that indicates the end bone of the chain of belt strap hook
- */
-void BeltStrapHook_RotateChain(BeltStrapHook* this, PhysBone* gPhysBones[], int chainStartIdx, int chainEndIdx) {
-    Vec3f zero = { 0.f, 0.f, 0.f };
-
-	// Set up matrix for rotating chain in belt strap hook
-	Matrix_Push();
-
-	// Process each bone in the given chain
-	for (int i = chainStartIdx; i <= chainEndIdx; i++) {
-		PhysBone* physBone = gPhysBones[i];						// Take matching phys bone
-		Vec3s* jointRot = &this->skelAnime.jointTable[i + 1];	// Joint's rotation in belt strap hook skeleton
-		Vec3f worldDir = { 0.f, 0.f, 0.f };						// Direction of phys bone in respect to world
-		Vec3f localDir = { 0.f, 0.f, 0.f };						// Direction of phys bone in respect to limb A
-	
-		// Find world direction of current phys bone by doing:   worldDir = limb_b position - limb_a position
-		Math_Vec3f_Diff(&physBone->limb_b->curr_pos, &physBone->limb_a->curr_pos, &worldDir);
-		
-		// Find length^2 of current phys bone in respect to world
-        f32 lengthSquared = Math3D_Vec3fMagnitudeSq(&worldDir);
-		
-		if (!(physBone->limb_a->pinned && physBone->limb_b->pinned) && lengthSquared > GREATER_THAN_ZERO) {
-			// Get current matrix, which is currently rotated to match limb_a of phys bone
-            MtxF* bone_limbA = Matrix_GetCurrent();
-			
-			// Convert phys bone's world direction to limb A's local space
-            // localDir = transposed limb A's rotation * worldDir, which is also:
-            // Dot product between each axis of limb A and world direction of phys bone
-            // localDir.x = dot(limb A's X-axis, phys bone's world direction)
-            // localDir.y = dot(limb A's Y-axis, phys bone's world direction)
-            // localDir.z = dot(limb A's Z-axis, phys bone's world direction)
-            CustomMath_Vec3f_InverseTransformDirection(bone_limbA, &worldDir, &localDir);
-			
-			// Find length of localDir on horizontal (XZ) plane
-			f32 horizontal = sqrtf((localDir.x * localDir.x) + (localDir.z * localDir.z));
-			
-			// X-axis rotation of limb A = Atan(horizontal local direction, vertical local direction)
-			jointRot->x = Math_Atan2S_XY(horizontal, localDir.y);
-			
-			// Y-axis rotation of limb A = Atan(z local direction, x local direction)
-			if (horizontal > GREATER_THAN_ZERO) {
-				jointRot->y = Math_Atan2S_XY(-localDir.z, -localDir.x);
-			}
-			
-			// Z-axis rotation of limb A = 0 (not used)
-			jointRot->z = 0;
-		}
-		
-		// Rotate matrix based on this bone's limb A's calculated rotation for next bone's limb A
-		// This ensures that the next bone's limb A would be inheriting its parent limbs' rotations
-		// In other words, the matrix would always represent current bone's limb A's local space/frame
-		Matrix_TranslateRotateZYX(&zero, jointRot);
-	}
-	
-	// Pop matrix
-	Matrix_Pop();
-}
-
-
-/**
- * @brief Rotate belt strap hooks' limbs (joints) based on physics bones' phys limbs' positions
- * 
- * This function takes the belt strap hook model and rotates its limbs so that it matches with the belt strap 
- * hook's physics bones. More specifically, the actual belt strap hook bones are rotated using a matrix so 
- * that the belt strap hooks's bones match with the rotation of the physics bones.
- * 
- * @param this          BeltStrapHook actor
- * @param gPhysBones    Physics bones that have been impacted by verlet integration for this frame
- * @param player        Player actor
- */
-void BeltStrapHook_RotateJoints(BeltStrapHook* this, PhysBone* gPhysBones[], Player* player) {
-    Vec3f zero = {0.f, 0.f, 0.f};
-	
-	// Set up matrix at belt strap hook's root
-	// Get Matrix
-	Matrix_Push();
-	// Rotate matrix to belt strap hook actor's rotation
-	Matrix_SetTranslateRotateYXZ(0.f, 0.f, 0.f, &this->actor.shape.rot);
-	// Rotate matrix again, this time to match belt strap hook's root rotation, which is in respect to its 
-	// own actor's rotation in the world
-	Matrix_TranslateRotateZYX(&zero, &this->skelAnime.jointTable[BELTSTRAPHOOK_ROOT_ROT]);
-	
-	// Rotate every belt strap hook chain.
-    for (int i = 0; i < BELTSTRAPHOOK_CHAIN_COUNT; i++) {
-        // Skip the bone connecting the root and pinned limb.
-        int firstBoneIdx = belt_chains[i].startBone + 1;
-
-        // RotateChain() uses an inclusive ending bone index.
-        int lastBoneIdx = belt_chains[i].startBone + belt_chains[i].limbCount - 1;
-
-        BeltStrapHook_RotateChain(this, gPhysBones, firstBoneIdx, lastBoneIdx);
-    }
-
-	// Pop matrix
-    Matrix_Pop();
+    // Attach the belt strap hook to the limb specified in physdef (torso limb here) and perform its physics
+    PhysObject_OnPlayerLimbDraw(&gPlayerBeltStrapHook->physics, limbIndex);
 }
 
 
@@ -2316,7 +678,8 @@ void BeltStrapHook_Update(Actor* thisx, PlayState* play) {
     Player* player = GET_PLAYER(play);
     BeltStrapHook* this = (BeltStrapHook*)thisx;
 
-    BeltStrapHook_UpdateRotLimitsAndReset(this, player);
+    PhysObject_UpdateRotationSettings(&this->physics, player, player->transformation == PLAYER_FORM_HUMAN, 
+            NULL);
 
     /********************************
      Kamaro Dance Reset
@@ -2324,7 +687,7 @@ void BeltStrapHook_Update(Actor* thisx, PlayState* play) {
 
     // Restore the ordinary reset shape when the dance ends.
     if (this->wasKamaroDancing && !BeltStrapHook_IsKamaroDancing(player)) {
-        this->needsReset = 1;
+        this->physics.needsReset = 1;
     }
 
     this->wasKamaroDancing = BeltStrapHook_IsKamaroDancing(player);
@@ -2348,7 +711,7 @@ void BeltStrapHook_Update(Actor* thisx, PlayState* play) {
     // - Jackie is currently wearing the Giant's mask
     if (this->wasTransformingIntoGiant && !playingMaskAnimation && 
         player->currentMask == PLAYER_MASK_GIANT) {
-        this->needsReset = 1;
+        this->physics.needsReset = 1;
     }
 
     // Keep track of the current frame's state with the transformation animation phase for next frame
@@ -2371,7 +734,7 @@ void BeltStrapHook_Update(Actor* thisx, PlayState* play) {
 
         // Make another check on if she's human form and she's not wearing any mask right now.
         if (player->transformation == PLAYER_FORM_HUMAN && player->currentMask == PLAYER_MASK_NONE) {
-            this->needsReset = 1;
+            this->physics.needsReset = 1;
         }
     }
 
@@ -2380,7 +743,7 @@ void BeltStrapHook_Update(Actor* thisx, PlayState* play) {
     ********************************/
     // Get reset positions of belt strap hook's phys limbs when transforming from non-human to human
     if (player->transformation != PLAYER_FORM_HUMAN) {
-        this->needsReset = 1;
+        this->physics.needsReset = 1;
     }
 
     /********************************
@@ -2388,7 +751,7 @@ void BeltStrapHook_Update(Actor* thisx, PlayState* play) {
     ********************************/
     // Keep a reset pending while Jackie is in first person.
     if (BeltStrapHook_IsInFirstPerson(play, player)) {
-        this->needsReset = 1;
+        this->physics.needsReset = 1;
     }
 
     /********************************
@@ -2411,38 +774,21 @@ Belt Strap Hook Draw
 */
 
 /**
- * @brief Renders belt strap hooks and operates its physics every frame
- * 
- * This function renders the belt strap hooks model and operates its physics every frame. This is done by using 
- * physics functions based on Verlet Integration.
- * 
- * To accomplish this, three objects are set up:
- *      
- *      a) Belt Strap Hook Actor
- *          
- *          - A belt strap hook actor with the belt strap hook model and its limbs generated via Fast64
- *      
- *      b) gBeltStrapHookPhysLimbs
- *          
- *          - A physics simulator object representing the belt strap hook model's limbs
- *      
- *      c) gBeltStrapHookPhysBones
- *          
- *          - An object containing bones of the phys limbs, where a bone contains 2 phys limbs (endpoints)
- *            and the bone's defined length
- * 
- * The process of this function goes as follows:
- * 
- * 1. Using player's current velocity and previous velocity (as in, velocity from previous frame), the net force
- *    being applied to the player is found.
- * 
- * 2. With the net force, player's velocity information, and the phys limbs' position information, verlet 
- *    integration is used to calculate the belt strap hooks' limbs' new position. This information is stored in the 
- *    physics limbs and bones.
- * 
- * 3. Using the physics bones' limbs' positions, rotate the actual belt strap hooks' bones so that each bone's limbs 
- *    match with the physics bones' limbs' positions.
- * 
+ * @brief Update the belt strap hook physics and draw its skeleton after the player finishes drawing.
+ *
+ * The player's limb draw hooks capture the torso pose and collider positions used by the belt strap hook. This 
+ * hook runs when Player_Draw returns, so the physics update can use the attachment and collider data from the 
+ * current draw.
+ *
+ * On an eligible, unpaused draw, calculate the net force from Jackie's movement and gravity.
+ * PhysObject_UpdateBodyPartsPos then handles any requested reset, positions the root and pinned limbs from the 
+ * torso pose, prepares the active colliders, and solves the belt strap hook chains. If the chains were rebuilt 
+ * and solved, clear the pending animation-end reset preset. A skipped update leaves the preset available for the next 
+ * rebuild attempt.
+ *
+ * Once the simulation history is ready, rotate the belt strap hook's skeleton joints from the simulated bone 
+ * positions and draw the model. While paused, draw the last pose without advancing the simulation. First-person 
+ * bow or hookshot use hides the belt strap hook and requests a reset for the next eligible physics update.
  */
 RECOMP_HOOK_RETURN ("Player_Draw") void main_Draw_BeltStrapHook_with_Physics(void) {
     // Only draw when mod's config indicates that cadet outfit model needs to be drawn instead of 'default'
@@ -2457,60 +803,34 @@ RECOMP_HOOK_RETURN ("Player_Draw") void main_Draw_BeltStrapHook_with_Physics(voi
 
     // Only draw when human and not transforming into non-human form
     if (recomp_get_config_u32("change_outfit") && gPlayerBeltStrapHook != NULL && 
-    player->transformation == PLAYER_FORM_HUMAN && player->actor.draw != NULL && 
-    !(player->stateFlags2 & PLAYER_STATE2_20000000)) {
+        player->transformation == PLAYER_FORM_HUMAN && player->actor.draw != NULL && 
+        !(player->stateFlags2 & PLAYER_STATE2_20000000)) {
         BeltStrapHook* this = gPlayerBeltStrapHook;
 
         // Don't draw belt strap hooks while in first person view with bow or hookshot
         if (BeltStrapHook_IsInFirstPerson(play, player)) {
-            this->needsReset = 1;
+            this->physics.needsReset = 1;
             return;
         }
 
         // Update belt strap hook physics only when game is not paused or in transition state into pause menu
         if (play->pauseCtx.state == 0) {
-            // Calculate current net force using change in velocity (current vs previous frame) and gravity
-            Vec3f net_force = { (f32)0, (f32)0, (f32)0 };    // Gravity + movement
-            Verlet_UpdatePhysPlayerVelocity(&gBeltStrapHookPhysPlayer, player); 
-            Verlet_CalcNetForce(&gBeltStrapHookPhysPlayer, (f32)GRAVITY, &net_force);
+            // Prepare colliders for this frame.
+            PhysSphereCollider* activePairs[BELTSTRAPHOOK_CAPSULE_CAPACITY][2];
 
-            // Update belt strap hook limbs' positions based on Verlet Integration, and save new positions of limbs in 
-            // phys limbs/bones
-            BeltStrapHook_UpdateBodyPartsPos(this, player, net_force, beltStrapHook_PhysLimbs, 
-                beltStrapHook_PhysBones);
+            // Update the physics limbs and rotate the actual belt strap hook actor's skeleton joints based on 
+            // physics.
+            PhysObjectFrameResult frameResult = PhysObject_UpdatePose(&this->physics, &this->actor, player, 
+                &gBeltStrapHookPhysPlayer, this->skelAnime.jointTable, activePairs);
 
-            // Wait for valid torso axes and a completed shape reset.
-            if (this->needsReset) {
+            if (frameResult == PHYS_OBJECT_FRAME_SKIPPED) {
                 return;
             }
-
-            // Calculate rotations based on belt strap hook limbs' calculated positions
-            BeltStrapHook_RotateJoints(this, beltStrapHook_PhysBones, player);
         }
 
-        // Draw belt strap hooks
-        OPEN_DISPS(play->state.gfxCtx);
-        Matrix_SetTranslateRotateYXZ(this->actor.world.pos.x, this->actor.world.pos.y, this->actor.world.pos.z, 
-            &this->actor.shape.rot);
-        Matrix_Scale(this->actor.scale.x, this->actor.scale.y, this->actor.scale.z, MTXMODE_APPLY);
-        Gfx_SetupDL25_Opa(play->state.gfxCtx);
-        func_80122868(play, player);    // Draw blinking effect of belt strap hooks when player gets hit or jinxed
-        SkelAnime_DrawFlexOpa(
-            play,
-            this->skelAnime.skeleton,
-            this->skelAnime.jointTable,
-            this->skelAnime.dListCount,
-            NULL,
-            NULL,
-            &this->actor
-        );
-
-        // Reset fog to scene's default values after drawing so that other actors don't get affected
-        if (player->invincibilityTimer > 0 || gSaveContext.jinxTimer != 0) {
-            POLY_OPA_DISP = Play_SetFog(play, POLY_OPA_DISP);
-        }
-
-        CLOSE_DISPS(play->state.gfxCtx);
+        // Draw belt strap hook with all the physics-based rotations and with visual game states (e.g. blinking 
+        // effect).
+        CustomPlayerActor_DrawFlexOpa(play, player, &this->actor, &this->skelAnime);
     }
 }
 

@@ -18,6 +18,25 @@ by BigMetalHead12
 #include "gBeltStrapHookSkel.h"
 #include "verlet_physics.h"
 #include "physics_collision.h"
+#include "physics_chain.h"
+#include "physics_simulation.h"
+#include "physics_object.h"
+
+
+/***********************************************************************
+
+	Macros
+
+***********************************************************************/
+
+/*
+=================
+Belt Strap Hook Physics Object Macros
+=================
+*/
+
+#define BELTSTRAPHOOK_CHAIN_COUNT 2         // Number of phys chain(s) associated with belt strap hook actor
+#define BELTSTRAPHOOK_CAPSULE_CAPACITY 2    // Max # of capsule colliders
 
 
 /***********************************************************************
@@ -81,82 +100,6 @@ typedef enum BeltStrapHookBodyPart {
     /* 0x23 */ BELTSTRAPHOOK_BODYPART_MAX
 } BeltStrapHookBodyPart;
 
-// Phys limb for each belt strap hook's skeleton limb
-PhysLimb beltStrapHook_RootLimb;
-PhysLimb beltStrapHook_LeftLimb1;
-PhysLimb beltStrapHook_LeftLimb2;
-PhysLimb beltStrapHook_LeftLimb3;
-PhysLimb beltStrapHook_LeftLimb4;
-PhysLimb beltStrapHook_LeftLimb5;
-PhysLimb beltStrapHook_LeftLimb6;
-PhysLimb beltStrapHook_LeftLimb7;
-PhysLimb beltStrapHook_LeftLimb8;
-PhysLimb beltStrapHook_LeftLimb9;
-PhysLimb beltStrapHook_LeftLimb10;
-PhysLimb beltStrapHook_LeftLimb11;
-PhysLimb beltStrapHook_RightLimb1;
-PhysLimb beltStrapHook_RightLimb2;
-PhysLimb beltStrapHook_RightLimb3;
-PhysLimb beltStrapHook_RightLimb4;
-PhysLimb beltStrapHook_RightLimb5;
-PhysLimb beltStrapHook_RightLimb6;
-PhysLimb beltStrapHook_RightLimb7;
-PhysLimb beltStrapHook_RightLimb8;
-PhysLimb beltStrapHook_RightLimb9;
-PhysLimb beltStrapHook_RightLimb10;
-PhysLimb beltStrapHook_RightLimb11;
-
-// Struct containing phys limbs of belt strap hook
-PhysLimb* beltStrapHook_PhysLimbs[23] = {
-    &beltStrapHook_RootLimb,
-    &beltStrapHook_LeftLimb1,
-    &beltStrapHook_LeftLimb2,
-    &beltStrapHook_LeftLimb3,
-    &beltStrapHook_LeftLimb4,
-    &beltStrapHook_LeftLimb5,
-    &beltStrapHook_LeftLimb6,
-    &beltStrapHook_LeftLimb7,
-    &beltStrapHook_LeftLimb8,
-    &beltStrapHook_LeftLimb9,
-    &beltStrapHook_LeftLimb10,
-    &beltStrapHook_LeftLimb11,
-    &beltStrapHook_RightLimb1,
-    &beltStrapHook_RightLimb2,
-    &beltStrapHook_RightLimb3,
-    &beltStrapHook_RightLimb4,
-    &beltStrapHook_RightLimb5,
-    &beltStrapHook_RightLimb6,
-    &beltStrapHook_RightLimb7,
-    &beltStrapHook_RightLimb8,
-    &beltStrapHook_RightLimb9,
-    &beltStrapHook_RightLimb10,
-    &beltStrapHook_RightLimb11
-};
-
-// Phys bone for belt strap hook's skeleton limbs, where phys bone contains 2 phys limbs
-PhysBone beltStrapHook_RootLimbLeftLimb1;
-PhysBone beltStrapHook_LeftLimb1LeftLimb2;
-PhysBone beltStrapHook_LeftLimb2LeftLimb3;
-PhysBone beltStrapHook_LeftLimb3LeftLimb4;
-PhysBone beltStrapHook_LeftLimb4LeftLimb5;
-PhysBone beltStrapHook_LeftLimb5LeftLimb6;
-PhysBone beltStrapHook_LeftLimb6LeftLimb7;
-PhysBone beltStrapHook_LeftLimb7LeftLimb8;
-PhysBone beltStrapHook_LeftLimb8LeftLimb9;
-PhysBone beltStrapHook_LeftLimb9LeftLimb10;
-PhysBone beltStrapHook_LeftLimb10LeftLimb11;
-PhysBone beltStrapHook_RootLimbRightLimb1;
-PhysBone beltStrapHook_RightLimb1RightLimb2;
-PhysBone beltStrapHook_RightLimb2RightLimb3;
-PhysBone beltStrapHook_RightLimb3RightLimb4;
-PhysBone beltStrapHook_RightLimb4RightLimb5;
-PhysBone beltStrapHook_RightLimb5RightLimb6;
-PhysBone beltStrapHook_RightLimb6RightLimb7;
-PhysBone beltStrapHook_RightLimb7RightLimb8;
-PhysBone beltStrapHook_RightLimb8RightLimb9;
-PhysBone beltStrapHook_RightLimb9RightLimb10;
-PhysBone beltStrapHook_RightLimb10RightLimb11;
-
 // Enum for indicating belt strap hook's bones (where each bone contains 2 limbs)
 typedef enum BeltStrapHook_BoneIndex {
     /* 0x00 */ BELTSTRAPHOOK_BONE_ROOT_LEFT_LIMB1,              // Root & Left Limb1
@@ -184,45 +127,10 @@ typedef enum BeltStrapHook_BoneIndex {
     /* 0x22 */ BELTSTRAPHOOK_BONE_MAX                           
 } BeltStrapHook_BoneIndex;
 
-// Struct containing phys bones of belt strap hook
-PhysBone* beltStrapHook_PhysBones[BELTSTRAPHOOK_BONE_MAX] = {
-    &beltStrapHook_RootLimbLeftLimb1,       // Left chain of phys bones
-    &beltStrapHook_LeftLimb1LeftLimb2,
-    &beltStrapHook_LeftLimb2LeftLimb3,
-    &beltStrapHook_LeftLimb3LeftLimb4,
-    &beltStrapHook_LeftLimb4LeftLimb5,
-    &beltStrapHook_LeftLimb5LeftLimb6,
-    &beltStrapHook_LeftLimb6LeftLimb7,
-    &beltStrapHook_LeftLimb7LeftLimb8,
-    &beltStrapHook_LeftLimb8LeftLimb9,
-    &beltStrapHook_LeftLimb9LeftLimb10,
-    &beltStrapHook_LeftLimb10LeftLimb11,
-    &beltStrapHook_RootLimbRightLimb1,      // Right chain of phys bones
-    &beltStrapHook_RightLimb1RightLimb2,
-    &beltStrapHook_RightLimb2RightLimb3,
-    &beltStrapHook_RightLimb3RightLimb4,
-    &beltStrapHook_RightLimb4RightLimb5,
-    &beltStrapHook_RightLimb5RightLimb6,
-    &beltStrapHook_RightLimb6RightLimb7,
-    &beltStrapHook_RightLimb7RightLimb8,
-    &beltStrapHook_RightLimb8RightLimb9,
-    &beltStrapHook_RightLimb9RightLimb10,
-    &beltStrapHook_RightLimb10RightLimb11
-};
-
 // BeltStrapHook struct 
 struct BeltStrapHook;
 
 typedef void (*BeltStrapHookActionFunc)(struct BeltStrapHook*, struct PlayState*);
-
-typedef struct BeltStrapHookRotationSettings {
-    f32 resetAngle; // Degrees relative to torso outward: positive up, negative down
-    s16 defUpperChainLimAngle;
-    s16 defLowerChainLimAngle;
-    s16 currUpperChainLimAngle;
-    s16 currLowerChainLimAngle;
-    u8 numTopBonesWithNoInwardRot;
-} BeltStrapHookRotationSettings;
 
 typedef struct BeltStrapHook {
     Actor actor;
@@ -230,20 +138,24 @@ typedef struct BeltStrapHook {
     Vec3s jointTable[GBELTSTRAPHOOKSKEL_NUM_LIMBS];
     Vec3s morphTable[GBELTSTRAPHOOKSKEL_NUM_LIMBS];
     Vec3f bodyPartsPos[BELTSTRAPHOOK_BODYPART_MAX];
-    BeltStrapHookRotationSettings rotLimits;
-    u8 needsReset;
+    PhysObject physics;
     u8 wasTransformingIntoGiant;
     u8 wasGiant;
     u8 wasKamaroDancing;
+    /* Backing arrays for physics struct object */
+	Vec3f prevPins[BELTSTRAPHOOK_BODYPART_MAX];
+	Vec3f targetPins[BELTSTRAPHOOK_BODYPART_MAX];
+	f32 targetLengths[BELTSTRAPHOOK_BONE_MAX];
+	Vec3f outwardDirs[BELTSTRAPHOOK_CHAIN_COUNT];
+	u8 outwardReady[BELTSTRAPHOOK_CHAIN_COUNT];
+	PhysCapsuleCollider preparedCapsules[BELTSTRAPHOOK_CAPSULE_CAPACITY];
+    /* Phys limbs and bones belonging to this belt strap hook instance */
+    PhysLimb limbs[BELTSTRAPHOOK_BODYPART_MAX];
+    PhysBone bones[BELTSTRAPHOOK_BONE_MAX];
+    /* Pointers used by the existing physics functions */
+    PhysLimb* physLimbs[BELTSTRAPHOOK_BODYPART_MAX];
+    PhysBone* physBones[BELTSTRAPHOOK_BONE_MAX];
 } BeltStrapHook;
-
-typedef struct BeltStrapHookLimbChain {
-    s16 startLimb;   // First phys limb in the chain, which is pinned
-    s16 limbCount;   // Number of phys limbs, including the pinned limb
-    s16 startBone;   // First phys bone, connecting the root to the pinned limb
-    f32 resetForwardDirScale;   // Outward direction in forward direction of chain, where positive = forward and negative = backward
-    f32 resetLeftDirScale;      // Outward cirection in left direction for chain, where positive = left and negative = right
-} BeltStrapHookLimbChain;
 
 
 void BeltStrapHook_Init(Actor* thisx, PlayState* play);
@@ -251,35 +163,7 @@ void BeltStrapHook_Destroy(Actor* thisx, PlayState* play);
 void BeltStrapHook_Update(Actor* thisx, PlayState* play);
 void BeltStrapHook_Draw(Actor* thisx, PlayState* play);
 
-void BeltStrapHook_InitChain(BeltStrapHook* this, Player* player, PhysLimb* gPhysLimbs[], 
-    PhysBone* gPhysBones[], int startLimb, int limbCount, int startBone);
-void BeltStrapHook_SetDefaultBodyPartsPos(BeltStrapHook* this, Player* player, PhysLimb* gPhysLimbs[], 
-    PhysBone* gPhysBones[]);
 u8 BeltStrapHook_IsKamaroDancing(Player* player);
 u8 BeltStrapHook_IsInFirstPerson(PlayState* play, Player* player);
-void BeltStrapHook_SetDefaultRotLimitsAndReset(BeltStrapHook* this);
-void BeltStrapHook_SetResetAngle(BeltStrapHook* this, f32 reset_angle);
-void BeltStrapHook_SetRotLimitAngles(BeltStrapHook* this, f32 upper_chain_lim, f32 lower_chain_lim);
-void BeltStrapHook_UpdateRotLimitsAndReset(BeltStrapHook* this, Player* player);
-void BeltStrapHook_ApplyBoneRotationLimit(PhysLimb* parentPhysLimb, PhysLimb* childPhysLimb, 
-    Vec3f* outwardDirVec, u8 limitInward, s16 maxUpwardRotLim);
-void BeltStrapHook_ApplyChainRotationLimits(PhysLimb* gPhysLimbs[], const BeltStrapHookLimbChain chainStarts[],
-    int chainCount, const BeltStrapHookRotationSettings* limits);
-void BeltStrapHook_ResetChain(BeltStrapHook* this, PhysLimb* gPhysLimbs[], const BeltStrapHookLimbChain* chain);
-void BeltStrapHook_SetResetShape(BeltStrapHook* this, PhysLimb* gPhysLimbs[], 
-    const BeltStrapHookLimbChain chains[], int chainCount);
-void BeltStrapHook_UpdateChain(BeltStrapHook* this, Player* player, Vec3f* apply_force, PhysLimb* gPhysLimbs[], 
-	int chainStartIdx, int chainEndIdx);
-void BeltStrapHook_UpdatePinnedLimb(BeltStrapHook* this, Player* player, PhysLimb* gPhysLimbs[], 
-    int pinnedLimbIdx);
-void BeltStrapHook_UpdateColliderRadii(Player* player);
-void BeltStrapHook_SolvePhysAtSubsteps(BeltStrapHook* this, Player* player, Vec3f apply_force, 
-    PhysLimb* gPhysLimbs[], PhysBone* gPhysBones[], Vec3f limbsPrevPos[], 
-    const BeltStrapHookLimbChain chains[], int chainCount, PhysSphereCollider* capsulePairs[][2], 
-    int capsuleCount, int substepCount);
-void BeltStrapHook_UpdateBodyPartsPos(BeltStrapHook* this, Player* player, Vec3f apply_force, 
-	PhysLimb* gPhysLimbs[], PhysBone* gPhysBones[]);
-void BeltStrapHook_RotateChain(BeltStrapHook* this, PhysBone* gPhysBones[], int chainStartIdx, int chainEndIdx);
-void BeltStrapHook_RotateJoints(BeltStrapHook* this, PhysBone* gPhysBones[], Player* player);
 
 #endif

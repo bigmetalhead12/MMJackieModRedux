@@ -266,7 +266,7 @@ EZTR_MSG_CALLBACK(jackie_bank_transaction7) {
     if (player->transformation == PLAYER_FORM_HUMAN) {
         EZTR_MsgSContent_Sprintf(buf->data.content, "" EZTR_CC_QUICKTEXT_ENABLE "Excuuuse me! But I can't take" EZTR_CC_NEWLINE \
             "anymore deposits!" EZTR_CC_QUICKTEXT_DISABLE "" EZTR_CC_NEWLINE "" EZTR_CC_CARRIAGE_RETURN "" EZTR_CC_BOX_BREAK2 \
-            "Sheesh, little guy! " EZTR_CC_NEWLINE \
+            "Sheesh, lady! " EZTR_CC_NEWLINE \
             "You're young, but you sure are" EZTR_CC_NEWLINE \
             "serious about saving!" EZTR_CC_NEWLINE \
             "I'm impressed!" EZTR_CC_END "");
@@ -1596,7 +1596,7 @@ EZTR_ON_INIT void replace_msgs() {
             "face of a pro." EZTR_CC_NEWLINE " " EZTR_CC_NEWLINE "" \
             EZTR_CC_BOX_BREAK2 \
             "The characteristics of the person" EZTR_CC_NEWLINE \
-            "I want you to find.." EZTR_CC_NEWLINE \
+            "I want you to find..." EZTR_CC_NEWLINE \
             "Yes, yes. I know them." EZTR_CC_EVENT "" EZTR_CC_END "",
             NULL
         );
@@ -2239,7 +2239,7 @@ EZTR_ON_INIT void replace_msgs() {
             "limited number of customers." EZTR_CC_NEWLINE \
             "It's " EZTR_CC_COLOR_RED "proof of membership" EZTR_CC_COLOR_DEFAULT "." EZTR_CC_NEWLINE "" EZTR_CC_BOX_BREAK2 \
             "A kind-hearted woman like you" EZTR_CC_NEWLINE \
-            "definitely deserve it!" EZTR_CC_EVENT2,
+            "definitely deserves it!" EZTR_CC_EVENT2 "" EZTR_CC_END "",
             NULL
         );
 
