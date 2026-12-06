@@ -25,6 +25,13 @@ DESC:
 	Physics Object System
 
 ***********************************************************************/
+// Reset status for phys chains of physics object
+typedef enum {
+    PHYS_RESET_NONE = 0,    // No reset requested
+    PHYS_RESET_SOFT = 1,    // Normal reset (colliders & sideways limits still run)
+    PHYS_RESET_HARD = 2     // Hard reset (ignores colliders & sideways limits on the reset frame)
+} PhysResetMode;
+
 // Status that indicates if the physics chains of the physics object was successfull rebuilt.
 // In this version, this is just used to let the codebase know when to change the reset and
 // rotation angle limit for a physics object's phys chains.
@@ -86,7 +93,8 @@ typedef struct {
 	/* Previous frame data */
 	PhysSimHistory simHistory;                  // Previous frame values used by the solver
     /* Reset at next frame? */
-    u8 needsReset;                      // Indicate whether phys object needs to reset its phys chains in next frame
+    u8 needsReset;              // Holds a PhysResetMode (0 = none, 1 = soft, 2 = hard)
+    u8 pendingHardReset;        // Latched until the reset frame actually solves
 	/* Rotation and positioning helper */
     PhysAttachmentPose attachment;              // Latest pose captured from the selected player limb
     PhysChainActorRotationSettings rotLimits;   // Currently selected reset angle and rotation limits

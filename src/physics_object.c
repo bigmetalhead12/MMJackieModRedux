@@ -158,6 +158,16 @@ PhysObjectFrameResult PhysObject_SolveFrame(PhysObject* physObj, const Actor* ph
 		result = PHYS_OBJECT_FRAME_RESET_AND_SOLVED;
 	}
 
+    // If hard reset is pending, prepare phys chains to ignore sideways distance limit and colliders.
+    int frameCapsuleCount = capsuleCount;
+    int frameConnectionCount = physObj->connectionCount;
+
+    if (result == PHYS_OBJECT_FRAME_RESET_AND_SOLVED && physObj->pendingHardReset) {
+        frameCapsuleCount = 0;              // Have phys chains ignore colliders
+        frameConnectionCount = 0;           // Have phys chains ignore sideways limit to each other
+        physObj->pendingHardReset = 0;      // Disable hard reset pending status
+    }
+
     PhysSimFrame frame = {
         // Phys limbs, bones, chains, and the currently selected rotation limits
         .physlimbs = physObj->physLimbs,
@@ -193,7 +203,7 @@ PhysObjectFrameResult PhysObject_SolveFrame(PhysObject* physObj, const Actor* ph
         // Active sphere pairs and space for their calculated capsule geometry
         .capsulePairs = capsulePairs,
         .preparedCapsules = physObj->preparedCapsules,
-        .capsuleCount = capsuleCount,
+        .capsuleCount = frameCapsuleCount,
 
         // Move the live sphere colliders toward their current frame targets at each substep.
         .interpolated = physObj->interpolated,
@@ -203,7 +213,7 @@ PhysObjectFrameResult PhysObject_SolveFrame(PhysObject* physObj, const Actor* ph
 
         // Use the same neighboring limb pairs for sideways limits and midpoint collisions.
         .connections = physObj->connections,
-        .connectionCount = physObj->connectionCount,
+        .connectionCount = frameConnectionCount,
     };
 
     PhysSim_SolveFrame(&frame, &physObj->simHistory);
@@ -250,6 +260,12 @@ PhysObjectFrameResult PhysObject_UpdateBodyPartsPos(PhysObject* physObj, Actor* 
     ********************************/
     // Rebase the limbs at the attachment after a map change or another reset request.
     if (physObj->needsReset) {
+        // Check if reset setting is set to Hard Reset (2), where phys chains would be reset while ignoring the
+        // preset sideways limit and colliders for the phys chains in the phys object.
+        if (physObj->needsReset == PHYS_RESET_HARD) {
+            physObj->pendingHardReset = 1;
+        }
+
         Verlet_InitPhysPlayer(physPlayer, player);
         physObj->needsReset = 0;
         physObj->simHistory.ready = 0;

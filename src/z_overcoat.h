@@ -682,6 +682,7 @@ void Overcoat_Draw(Actor* thisx, PlayState* play);
 
 u8 Overcoat_IsFastRidingOrSpurring(Player* player);
 u8 Overcoat_IsKamaroDancing(Player* player);
+u8 Overcoat_IsMountingEpona(Player* player);
 u8 Overcoat_IsInFirstPerson(PlayState* play, Player* player);
 u8 Overcoat_IsRolling(Player* player);
 u8 Overcoat_IsClimbingFromLedge(Player* player);

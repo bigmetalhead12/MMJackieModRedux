@@ -87,10 +87,12 @@ Reset Angle Macros
 // Reset at start of animation
 #define OVERCOAT_RESET_ANGLE_DEFAULT        -15.0f
 #define OVERCOAT_RESET_ANGLE_EPONA_RIDING   30.0f
+#define OVERCOAT_RESET_ANGLE_EPONA_MOUNT_END    -25.0f
 #define OVERCOAT_RESET_ANGLE_KAMARO         30.0f
 #define OVERCOAT_RESET_ANGLE_TRANSFORM      -30.0f
 #define OVERCOAT_RESET_ANGLE_SPIN_ATTACK    15.f
 #define OVERCOAT_RESET_ANGLE_SPIN_ATTACK_CANCEL     0.f
+#define OVERCOAT_RESET_ANGLE_REBOUND_END            -15.f
 #define OVERCOAT_RESET_ANGLE_TAKE_GIANT_MASK_OFF    -5.f
 
 // Reset after end of animation
@@ -109,12 +111,16 @@ Rotation Angle Limit Macros
 #define OVERCOAT_DEFAULT_ROT_LIMIT  0.f
 #define OVERCOAT_KAMARO_UPPER_ROT_LIMIT 89.f
 #define OVERCOAT_KAMARO_LOWER_ROT_LIMIT 89.f
-#define OVERCOAT_EPONA_UPPER_ROT_LIMIT 0.f
-#define OVERCOAT_EPONA_LOWER_ROT_LIMIT 0.f
-#define OVERCOAT_SPIN_ATTACK_UPPER_ROT_LIMIT 89.f
-#define OVERCOAT_SPIN_ATTACK_LOWER_ROT_LIMIT 89.f
-#define OVERCOAT_TAKE_GIANT_MASK_OFF_UPPER_ROT_LIMIT 89.f
-#define OVERCOAT_TAKE_GIANT_MASK_OFF_LOWER_ROT_LIMIT 89.f
+#define OVERCOAT_EPONA_UPPER_ROT_LIMIT  30.f
+#define OVERCOAT_EPONA_LOWER_ROT_LIMIT  30.f
+#define OVERCOAT_EPONA_MOUNT_END_UPPER_ROT_LIMIT    30.f
+#define OVERCOAT_EPONA_MOUNT_END_LOWER_ROT_LIMIT    30.f
+#define OVERCOAT_SPIN_ATTACK_UPPER_ROT_LIMIT        89.f
+#define OVERCOAT_SPIN_ATTACK_LOWER_ROT_LIMIT        89.f
+#define OVERCOAT_REBOUND_END_UPPER_ROT_LIMIT        0.f
+#define OVERCOAT_REBOUND_END_LOWER_ROT_LIMIT        0.f
+#define OVERCOAT_TAKE_GIANT_MASK_OFF_UPPER_ROT_LIMIT    89.f
+#define OVERCOAT_TAKE_GIANT_MASK_OFF_LOWER_ROT_LIMIT    89.f
 
 // Set rotational limit after end of animation
 #define OVERCOAT_ROLL_END_UPPER_ROT_LIMIT -30.f
@@ -186,6 +192,15 @@ extern LinkAnimationHeader gPlayerAnim_alink_dance_loop;
 
 static u8 Overcoat_WasKamaroDancingInPrevFrame = 0;
 
+// For mounting Epona animations
+// Due to a position adjustment of Jackie in jackie_code.c, the reset holds a brief window after 
+// mounting ends so the saddle position snap doesn't fling the overcoat sideways into the thighs.
+extern LinkAnimationHeader gPlayerAnim_cl_uma_leftup;
+extern LinkAnimationHeader gPlayerAnim_cl_uma_rightup;
+
+static u8 Overcoat_WasMountingEponaInPrevFrame = 0;
+static u8 Overcoat_EponaMountResetFrames = 0;       // For helping with keeping track of window
+
 // For detecting Jackie's specific animations while riding Epona
 extern LinkAnimationHeader gPlayerAnim_link_uma_anim_slowrun;
 extern LinkAnimationHeader gPlayerAnim_link_uma_anim_fastrun;
@@ -222,6 +237,14 @@ extern LinkAnimationHeader gPlayerAnim_link_fighter_Lrolling_kiru;  // 2 handed 
 // For spin attack cancel animation
 extern LinkAnimationHeader gPlayerAnim_link_fighter_power_kiru_wait_end;    // 1h
 extern LinkAnimationHeader gPlayerAnim_link_fighter_Lpower_kiru_wait_end;   // 2h
+
+// For sword attack rebound for both 1H and 2H swords (hitting a boulder/wall)
+extern LinkAnimationHeader gPlayerAnim_link_fighter_rebound;
+extern LinkAnimationHeader gPlayerAnim_link_fighter_reboundR;
+extern LinkAnimationHeader gPlayerAnim_link_fighter_rebound_long;
+extern LinkAnimationHeader gPlayerAnim_link_fighter_rebound_longR;
+
+static u8 Overcoat_WasSwordReboundingInPrevFrame = 0;
 
 // For climbing up from ledge
 extern LinkAnimationHeader gPlayerAnim_link_normal_fall_up;         // 1h sword in hand
@@ -633,6 +656,19 @@ u8 Overcoat_IsKamaroDancing(Player* player) {
 
 
 /**
+ * @brief Check whether Jackie is currently climbing onto Epona from either side.
+ *
+ * @param player  Player whose full-body animation is being checked
+ *
+ * @return 1 while either mount animation is playing, or 0 otherwise.
+ */
+u8 Overcoat_IsMountingEpona(Player* player) {
+    return (player->skelAnime.animation == &gPlayerAnim_cl_uma_leftup ||
+            player->skelAnime.animation == &gPlayerAnim_cl_uma_rightup);
+}
+
+
+/**
  * @brief Check whether Jackie is in first person view.
  * 
  * There are several different types of first person views.
@@ -769,6 +805,21 @@ u8 Overcoat_IsForwardStabbing(Player* player) {
 u8 Overcoat_IsSpinAttacking(Player* player) {
     return ((player->skelAnime.animation == &gPlayerAnim_link_fighter_rolling_kiru ||
              player->skelAnime.animation == &gPlayerAnim_link_fighter_Lrolling_kiru));
+}
+
+
+/**
+ * @brief Check whether Jackie is currently rebounding after hitting boulder with sword (1H or 2H)
+ * 
+ * @param player  Player whose full-body animation is being checked
+ *
+ * @return 1 while rebound animation is playing, or 0 otherwise.
+ */
+u8 Overcoat_IsSwordRebounding(Player* player) {
+    return (player->skelAnime.animation == &gPlayerAnim_link_fighter_rebound ||
+            player->skelAnime.animation == &gPlayerAnim_link_fighter_reboundR ||
+            player->skelAnime.animation == &gPlayerAnim_link_fighter_rebound_long ||
+            player->skelAnime.animation == &gPlayerAnim_link_fighter_rebound_longR);
 }
 
 
@@ -1133,6 +1184,11 @@ static const PhysChainRotationPreset overcoat_kamaroRotation = {
     OVERCOAT_RESET_ANGLE_KAMARO, OVERCOAT_KAMARO_UPPER_ROT_LIMIT, OVERCOAT_KAMARO_LOWER_ROT_LIMIT
 };
 
+static const PhysChainRotationPreset overcoat_eponaMountEndRotation = {
+    OVERCOAT_RESET_ANGLE_EPONA_MOUNT_END, OVERCOAT_EPONA_MOUNT_END_UPPER_ROT_LIMIT,
+    OVERCOAT_EPONA_MOUNT_END_LOWER_ROT_LIMIT
+};
+
 static const PhysChainRotationPreset overcoat_spinRotation = {
     OVERCOAT_RESET_ANGLE_DEFAULT,
     OVERCOAT_SPIN_ATTACK_UPPER_ROT_LIMIT, OVERCOAT_SPIN_ATTACK_LOWER_ROT_LIMIT
@@ -1149,6 +1205,12 @@ static const PhysChainRotationPreset overcoat_giantMaskOffRotation = {
 
 static const PhysChainRotationPreset overcoat_rollEndRotation = {
     OVERCOAT_RESET_ANGLE_ROLL_END, OVERCOAT_ROLL_END_UPPER_ROT_LIMIT, OVERCOAT_ROLL_END_LOWER_ROT_LIMIT
+};
+
+static const PhysChainRotationPreset overcoat_reboundEndRotation = {
+    OVERCOAT_RESET_ANGLE_REBOUND_END,
+    OVERCOAT_REBOUND_END_UPPER_ROT_LIMIT,
+    OVERCOAT_REBOUND_END_LOWER_ROT_LIMIT
 };
 
 static const PhysChainRotationPreset overcoat_ledgeEndRotation = {
@@ -1323,9 +1385,13 @@ void Overcoat_Init(Actor* thisx, PlayState* play) {
         // Global variable settings regarding resets or rotation limits
         Overcoat_WasTakingGiantMaskOffInPrevFrame = 0;
         Overcoat_WasKamaroDancingInPrevFrame = 0;
+        Overcoat_WasMountingEponaInPrevFrame = 0;
+        Overcoat_EponaMountResetFrames = 0;
         Overcoat_WasFastRidingInPrevFrame = 0;
         Overcoat_WasRollingInPrevFrame = 0;
+        Overcoat_WasSwordReboundingInPrevFrame = 0;
         Overcoat_WasClimbingInPrevFrame = 0;
+
         this->pendingResetPreset = NULL;
 
         // Initialize with default reset and rotation angle limits.
@@ -1496,7 +1562,7 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
 
     if (Overcoat_WasRollingInPrevFrame && !currRolling) {
         this->pendingResetPreset = &overcoat_rollEndRotation;
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     Overcoat_WasRollingInPrevFrame = currRolling;   // Save current roll anim state to prev frame
@@ -1506,7 +1572,7 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     
     if (Overcoat_WasClimbingInPrevFrame && !currClimbingFromLedge) {
         this->pendingResetPreset = &overcoat_ledgeEndRotation;
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
     
     Overcoat_WasClimbingInPrevFrame = currClimbingFromLedge; // Save current climb anim state to prev frame
@@ -1517,7 +1583,7 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     // Reset when Kamaro Dance animation starts.
     // This is determined by if anim wasn't being played in the previous frame but is being played now.
     if (!Overcoat_WasKamaroDancingInPrevFrame && Overcoat_IsKamaroDancing(player)) {
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     Overcoat_WasKamaroDancingInPrevFrame = Overcoat_IsKamaroDancing(player);
@@ -1527,10 +1593,29 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     ********************************/
     // Restore the default reset shape when the dance ends.
     if (this->wasKamaroDancing && !Overcoat_IsKamaroDancing(player)) {
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     this->wasKamaroDancing = Overcoat_IsKamaroDancing(player);
+
+    /********************************
+     Reset when Jackie finishes mounting Epona
+    ********************************/
+    u8 currMountingEpona = Overcoat_IsMountingEpona(player);
+
+    // The player switches directly from either mount animation to the seated wait animation.
+    if (Overcoat_WasMountingEponaInPrevFrame && !currMountingEpona &&
+        (player->stateFlags1 & PLAYER_STATE1_800000)) {
+        Overcoat_EponaMountResetFrames = 2;
+    }
+
+    if (Overcoat_EponaMountResetFrames > 0) {
+        this->pendingResetPreset = &overcoat_eponaMountEndRotation;
+        this->physics.needsReset = PHYS_RESET_HARD;
+        Overcoat_EponaMountResetFrames--;
+    }
+
+    Overcoat_WasMountingEponaInPrevFrame = currMountingEpona;
 
     /********************************
      Epona Fast Ride Start Reset
@@ -1539,11 +1624,24 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     // This is determined by if anim wasn't being played in the previous frame but is being played now.
     if (!Overcoat_WasFastRidingInPrevFrame && 
         (player->skelAnime.animation == &gPlayerAnim_link_uma_anim_fastrun)) {
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     Overcoat_WasFastRidingInPrevFrame = 
         (player->skelAnime.animation == &gPlayerAnim_link_uma_anim_fastrun);
+
+    /********************************
+     Rebound after Hitting Boulder Reset
+    ********************************/
+    // Reset right after hitting boulder with 2H sword (Great Fairy Sword).
+    u8 currSwordRebounding = Overcoat_IsSwordRebounding(player);
+
+    if (Overcoat_WasSwordReboundingInPrevFrame && !currSwordRebounding) {
+        this->pendingResetPreset = &overcoat_reboundEndRotation;
+        this->physics.needsReset = PHYS_RESET_SOFT;
+    }
+
+    Overcoat_WasSwordReboundingInPrevFrame = currSwordRebounding;
 
     /********************************
      Giant's Mask Mask Off Start Reset
@@ -1551,7 +1649,7 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     // Reset when Jackie takes the Giant's Mask off.
     // This is determined by if anim wasn't being played in the previous frame but is being played now.
     if (!Overcoat_WasTakingGiantMaskOffInPrevFrame && Overcoat_IsTakingGiantMaskOff(player)) {
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     Overcoat_WasTakingGiantMaskOffInPrevFrame = Overcoat_IsTakingGiantMaskOff(player);
@@ -1575,7 +1673,7 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     // - Jackie is currently wearing the Giant's mask
     if (this->wasTransformingIntoGiant && !playingMaskAnimation && 
         player->currentMask == PLAYER_MASK_GIANT) {
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     // Keep track of the current frame's state with the transformation animation phase for next frame
@@ -1607,7 +1705,7 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     ********************************/
     // Get reset positions of overcoats' phys limbs when transforming from non-human to human
     if (player->transformation != PLAYER_FORM_HUMAN) {
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     /********************************
@@ -1615,7 +1713,7 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     ********************************/
     // Keep a reset pending while Jackie is in first person.
     if (Overcoat_IsInFirstPerson(play, player)) {
-        this->physics.needsReset = 1;
+        this->physics.needsReset = PHYS_RESET_SOFT;
     }
 
     /********************************
