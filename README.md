@@ -31,6 +31,8 @@ This mod was created using [Wiseguy's MMRecompModTemplate](https://github.com/Ze
 If you are new to MM Recomp Modding, it is crucial you understand how to work with this template before doing anything else. If you are able to build an NRM from this template on your machine, you are ready to mod the game.
 
 # Further Reading
+WARNING: Current documentation regarding real-time physics are currently not up to date. The documentation currently goes over the concepts used, but they do not cover the specific details of the current implementation.
+
 This section includes the explanation of how this mod was constructed. I divided up the info to explain each key component of this mod separately. If you are new to MM modding and want to use this mod as learning material to make your own mod, or if you just want to know how this mod was made, feel free to read through this section.
 
 This mod contains the following components: 
