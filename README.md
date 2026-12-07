@@ -12,6 +12,12 @@ This mod also contains a unique element: **real-time physics** for an alternativ
 
 [![Watch demo on youtube](https://img.youtube.com/vi/HPN09zgFMZE/hqdefault.jpg)](https://www.youtube.com/watch?v=HPN09zgFMZE)
 
+# Update (2.5.0)
+1. Proper verticality has been implemented to the physics. Physics actors should now react properly to Jackie's vertical movement.
+2. Improved clipping issue for certain animations.
+3. Waving animation's height has been adjusted to match Jackie's height.
+4. Some dialogue fixes for Jackie's custom dialogue.
+
 # Installation
 To install this mod, follow the instructions:
 1. Download the NRM file
@@ -31,6 +37,8 @@ This mod was created using [Wiseguy's MMRecompModTemplate](https://github.com/Ze
 If you are new to MM Recomp Modding, it is crucial you understand how to work with this template before doing anything else. If you are able to build an NRM from this template on your machine, you are ready to mod the game.
 
 # Further Reading
+WARNING: Current documentation regarding real-time physics are currently not up to date. The documentation currently goes over the concepts used, but they do not cover the specific details of the current implementation.
+
 This section includes the explanation of how this mod was constructed. I divided up the info to explain each key component of this mod separately. If you are new to MM modding and want to use this mod as learning material to make your own mod, or if you just want to know how this mod was made, feel free to read through this section.
 
 This mod contains the following components: 
@@ -39,11 +47,13 @@ This mod contains the following components:
 * [Text Replacement](docs/TEXTREPLACEMENT.md)
 * [Real-Time Physics (for ponytail)](docs/VERLETINTEGRATION.md)
 
+# Upcoming Physics API
+I am almost done cleaning up and organizing the physics code in this mod. Once that is finished, I plan to turn it into a separate API so other modders can easily add real-time physics to their own custom player models, too.
+
 # What's Missing
-* Fixing some masks' shape on Jackie's face
-* Proper physics when riding on Epona
-* Better collision of the overcoat with the legs
-* Completing documentation
+* Fixing how some masks sit on Jackie's face
+* Polishing minor coat clipping in a few specific animations
+* Finishing the documentation
 
 # Acknowledgements and Thanks
 This project could not have been possible without the help of the MM Recomp and Zelda Decompilation communities. I would also like to specifically thank the following people:
