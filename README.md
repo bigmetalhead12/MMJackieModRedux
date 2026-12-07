@@ -12,6 +12,12 @@ This mod also contains a unique element: **real-time physics** for an alternativ
 
 [![Watch demo on youtube](https://img.youtube.com/vi/HPN09zgFMZE/hqdefault.jpg)](https://www.youtube.com/watch?v=HPN09zgFMZE)
 
+# Update (2.5.0)
+1. Proper verticality has been implemented to the physics. Physics actors should now react properly to Jackie's vertical movement.
+2. Improved clipping issue for certain animations.
+3. Waving animation's height has been adjusted to match Jackie's height.
+4. Some dialogue fixes for Jackie's custom dialogue.
+
 # Installation
 To install this mod, follow the instructions:
 1. Download the NRM file
