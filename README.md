@@ -40,7 +40,7 @@ This mod contains the following components:
 * [Real-Time Physics (for ponytail)](docs/VERLETINTEGRATION.md)
 
 # Upcoming Physics API
-I am almost done cleaning up and organizing the physics code in this mod. Once that is finished, I plan to turn it into a separate API so other modders can easily add real-time physics to their own custom player models too.
+I am almost done cleaning up and organizing the physics code in this mod. Once that is finished, I plan to turn it into a separate API so other modders can easily add real-time physics to their own custom player models, too.
 
 # What's Missing
 * Fixing how some masks sit on Jackie's face
