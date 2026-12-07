@@ -39,11 +39,13 @@ This mod contains the following components:
 * [Text Replacement](docs/TEXTREPLACEMENT.md)
 * [Real-Time Physics (for ponytail)](docs/VERLETINTEGRATION.md)
 
+# Upcoming Physics API
+I am almost done cleaning up and organizing the physics code in this mod. Once that is finished, I plan to turn it into a separate API so other modders can easily add real-time physics to their own custom player models too.
+
 # What's Missing
-* Fixing some masks' shape on Jackie's face
-* Proper physics when riding on Epona
-* Better collision of the overcoat with the legs
-* Completing documentation
+* Fixing how some masks sit on Jackie's face
+* Polishing minor coat clipping in a few specific animations
+* Finishing the documentation
 
 # Acknowledgements and Thanks
 This project could not have been possible without the help of the MM Recomp and Zelda Decompilation communities. I would also like to specifically thank the following people:
