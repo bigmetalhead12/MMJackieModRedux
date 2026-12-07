@@ -13,6 +13,8 @@ by BigMetalHead12
 // MACROS
 #define CHAR_EPONA_HEIGHT_MODIFIER 1100.f
 #define CHAR_BREMEN_HEIGHT_MODIFIER 1250.0f
+#define CHAR_WAVING_HEIGHT_MODIFIER 1250.0f
+#define CHAR_COVEREYES_HEIGHT_MODIFIER 750.0f
 
 #define OSN_MODIFIER 0.f    // Happy Mask Salesman Height modifier
 #define ITEM_HEIGHT_MODIFIER 2.5f
@@ -716,7 +718,8 @@ RECOMP_HOOK_RETURN ("EnOsn_Draw") void return_EnOsn_Draw(Actor* thisx, PlayState
 Get Item Screen Position Fix
 =================
 */
-RECOMP_HOOK ("Player_DrawGetItemImpl") void on_Player_DrawGetItemImpl(PlayState* play, Player* player, Vec3f* refPos, s32 drawIdPlusOne) {
+RECOMP_HOOK ("Player_DrawGetItemImpl") void on_Player_DrawGetItemImpl(PlayState* play, Player* player, 
+    Vec3f* refPos, s32 drawIdPlusOne) {
     refPos->y += ITEM_HEIGHT_MODIFIER;
     refPos->z += 0.f;
 }
@@ -727,6 +730,8 @@ RECOMP_HOOK ("Player_DrawGetItemImpl") void on_Player_DrawGetItemImpl(PlayState*
 Bremen March Fix
 =================
 */
+// Jackie sinks into the ground when doing the Bremen march. Fix this by raising her height position by 
+// an offset.
 u8 gPushedMatrixBremen = 0;
 RECOMP_HOOK("Player_Draw") void on_Player_Draw(Actor* thisx, PlayState* play) {
     Player* this = (Player*)thisx;
@@ -747,6 +752,111 @@ RECOMP_HOOK_RETURN ("Player_Draw") void return_Player_Draw(Actor* thisx, PlaySta
     }
     gPushedMatrixBremen = 0;
 }
+
+
+/*
+=================
+Waving Animation Fix
+=================
+*/
+// Jackie sinks into the ground when waving to the Turtle. Fix this by raising her height position by 
+// an offset.
+
+// The waving animation
+// Note: The animation itself is strange in that it has BOTH the waving animation and the part where Link
+//       turns around to run to the first door in Great Bay Temple. However, during this animation when
+//       Link runs after finishing waving and before stopping in front of the door, the player's actor's
+//       skelAnime.curFrame does not advance (increment in frames).
+extern LinkAnimationHeader gPlayerAnim_cl_tewofuru;
+
+u8 gPushedMatrixWaveAnim = 0;
+static f32 sPrevWaveFrame = -1.f;       // Keep track of the current wave frame number in animation.
+
+RECOMP_HOOK("Player_Draw") void on_Player_Draw_WavingAnim(Actor* thisx, PlayState* play) {
+    Player* this = (Player*)thisx;
+    f32 yOffset = 0.f;
+
+    if (this->transformation == PLAYER_FORM_HUMAN) {
+        if (this->skelAnime.animation == &gPlayerAnim_cl_tewofuru) {
+            // If the animation is no longer at the part where Link is waving, then the previous frame num
+            // and current frame number should match, making the bool flag false.
+            u8 isWavePlaying = (this->skelAnime.curFrame != sPrevWaveFrame);
+
+            // Keep track of current frame number while waving animation is playing.
+            if (play->pauseCtx.state == 0) {
+                sPrevWaveFrame = this->skelAnime.curFrame;
+            }
+
+            // If waving is still playing, then raise the height of the wave animation.
+            if (isWavePlaying || play->pauseCtx.state != 0) {
+                yOffset = CHAR_WAVING_HEIGHT_MODIFIER;
+            }
+        }
+        else {
+            sPrevWaveFrame = -1.f;
+        }
+    }
+    // When animation is no longer playing, then reset the frame number to -1.
+    else {
+        sPrevWaveFrame = -1.f;
+    }
+
+    if (yOffset != 0.f) {
+        OPEN_DISPS(play->state.gfxCtx);
+        Matrix_Push();
+        gPushedMatrixWaveAnim = 1;
+        Matrix_Translate(0.f, yOffset, 0.f, MTXMODE_APPLY);
+        MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
+        CLOSE_DISPS(play->state.gfxCtx);
+    }
+}
+
+RECOMP_HOOK_RETURN("Player_Draw") void return_Player_Draw_WavingAnim(void) {
+    if (gPushedMatrixWaveAnim == 1) {
+        Matrix_Pop();
+    }
+    gPushedMatrixWaveAnim = 0;
+}
+
+
+/*
+=================
+Cover Eyes Animation Fix
+=================
+*/
+// Jackie sinks into the ground when covering her eyes. Fix this by raising her height position by 
+// an offset.
+extern LinkAnimationHeader gPlayerAnim_spotlight;
+extern LinkAnimationHeader gPlayerAnim_spotlight_wait;
+
+RECOMP_HOOK("Player_Draw") void on_Player_Draw_CoverEyesAnim(Actor* thisx, PlayState* play) {
+    Player* this = (Player*)thisx;
+    f32 yOffset = 0.f;
+
+    if (this->transformation == PLAYER_FORM_HUMAN) {
+        if (this->skelAnime.animation == &gPlayerAnim_spotlight ||
+            this->skelAnime.animation == &gPlayerAnim_spotlight_wait) {
+            yOffset = CHAR_COVEREYES_HEIGHT_MODIFIER;
+        }
+    }
+
+    if (yOffset != 0.f) {
+        OPEN_DISPS(play->state.gfxCtx);
+        Matrix_Push();
+        gPushedMatrixWaveAnim = 1;
+        Matrix_Translate(0.f, yOffset, 0.f, MTXMODE_APPLY);
+        MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
+        CLOSE_DISPS(play->state.gfxCtx);
+    }
+}
+
+RECOMP_HOOK_RETURN ("Player_Draw") void return_Player_Draw_CoverEyesAnim(Actor* thisx, PlayState* play) {
+    if (gPushedMatrixBremen == 1) {
+        Matrix_Pop();
+    }
+    gPushedMatrixBremen = 0;
+}
+
 
 /*
 =================
