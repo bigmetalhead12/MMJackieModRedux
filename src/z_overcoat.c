@@ -93,6 +93,7 @@ Reset Angle Macros
 #define OVERCOAT_RESET_ANGLE_SPIN_ATTACK    15.f
 #define OVERCOAT_RESET_ANGLE_SPIN_ATTACK_CANCEL     0.f
 #define OVERCOAT_RESET_ANGLE_REBOUND_END            -15.f
+#define OVERCOAT_RESET_ANGLE_SPOTLIGHT      0.f
 #define OVERCOAT_RESET_ANGLE_TAKE_GIANT_MASK_OFF    -5.f
 
 // Reset after end of animation
@@ -119,6 +120,8 @@ Rotation Angle Limit Macros
 #define OVERCOAT_SPIN_ATTACK_LOWER_ROT_LIMIT        89.f
 #define OVERCOAT_REBOUND_END_UPPER_ROT_LIMIT        0.f
 #define OVERCOAT_REBOUND_END_LOWER_ROT_LIMIT        0.f
+#define OVERCOAT_SPOTLIGHT_UPPER_ROT_LIMIT      0.f
+#define OVERCOAT_SPOTLIGHT_LOWER_ROT_LIMIT      0.f
 #define OVERCOAT_TAKE_GIANT_MASK_OFF_UPPER_ROT_LIMIT    89.f
 #define OVERCOAT_TAKE_GIANT_MASK_OFF_LOWER_ROT_LIMIT    89.f
 
@@ -245,6 +248,12 @@ extern LinkAnimationHeader gPlayerAnim_link_fighter_rebound_long;
 extern LinkAnimationHeader gPlayerAnim_link_fighter_rebound_longR;
 
 static u8 Overcoat_WasSwordReboundingInPrevFrame = 0;
+
+// For Garo Master self-destruct / covering eyes from bright light
+extern LinkAnimationHeader gPlayerAnim_spotlight;
+extern LinkAnimationHeader gPlayerAnim_spotlight_wait;
+
+static u8 Overcoat_WasCoveringEyesInPrevFrame = 0;
 
 // For climbing up from ledge
 extern LinkAnimationHeader gPlayerAnim_link_normal_fall_up;         // 1h sword in hand
@@ -824,6 +833,19 @@ u8 Overcoat_IsSwordRebounding(Player* player) {
 
 
 /**
+ * @brief Check whether Jackie is currently covering her eyes from Garo Master SD or spotlight
+ * 
+ * @param player  Player whose full-body animation is being checked
+ *
+ * @return 1 while rebound animation is playing, or 0 otherwise.
+ */
+u8 Overcoat_IsCoveringEyes(Player* player) {
+    return (player->skelAnime.animation == &gPlayerAnim_spotlight ||
+            player->skelAnime.animation == &gPlayerAnim_spotlight_wait);
+}
+
+
+/**
  * @brief Check whether Jackie is currently taking off transformation mask.
  * 
  * This function resets the overcoat chains at the beginning part of the animation where Jackie
@@ -1218,6 +1240,11 @@ static const PhysChainRotationPreset overcoat_ledgeEndRotation = {
     OVERCOAT_CLIMB_LEDGE_END_UPPER_ROT_LIMIT, OVERCOAT_CLIMB_LEDGE_END_LOWER_ROT_LIMIT
 };
 
+static const PhysChainRotationPreset overcoat_spotlightRotation = {
+    OVERCOAT_RESET_ANGLE_SPOTLIGHT, OVERCOAT_SPOTLIGHT_UPPER_ROT_LIMIT, 
+    OVERCOAT_SPOTLIGHT_LOWER_ROT_LIMIT
+};
+
 static u8 Overcoat_IsFastRiding(Player* player) {
     return player->skelAnime.animation == &gPlayerAnim_link_uma_anim_fastrun;
 }
@@ -1390,6 +1417,7 @@ void Overcoat_Init(Actor* thisx, PlayState* play) {
         Overcoat_WasFastRidingInPrevFrame = 0;
         Overcoat_WasRollingInPrevFrame = 0;
         Overcoat_WasSwordReboundingInPrevFrame = 0;
+        Overcoat_WasCoveringEyesInPrevFrame = 0;
         Overcoat_WasClimbingInPrevFrame = 0;
 
         this->pendingResetPreset = NULL;
@@ -1642,6 +1670,19 @@ void Overcoat_Update(Actor* thisx, PlayState* play) {
     }
 
     Overcoat_WasSwordReboundingInPrevFrame = currSwordRebounding;
+
+    /********************************
+     Covering Eyes Reset
+    ********************************/
+    // Reset right after Jackie covers her eyes from Garo Master SD or spotlight.
+    u8 currCoveringEyes = Overcoat_IsCoveringEyes(player);
+
+    if (Overcoat_WasCoveringEyesInPrevFrame != currCoveringEyes) {
+        this->pendingResetPreset = &overcoat_spotlightRotation;
+        this->physics.needsReset = 1;
+    }
+
+    Overcoat_WasCoveringEyesInPrevFrame = currCoveringEyes;
 
     /********************************
      Giant's Mask Mask Off Start Reset
