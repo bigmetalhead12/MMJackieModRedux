@@ -16,10 +16,6 @@ DESC:
 
 #include "z_ponytail.h"
 #include "proxymm_custom_actor.h"
-#include "math.h"
-#include "customMath.h"
-#include "physics_skeleton.h"
-#include "custom_player_actor.h"
 
 
 /***********************************************************************

@@ -41,7 +41,8 @@ minimum_recomp_version = "1.2.0"
 dependencies = [
 	"magemods_audio_api",
 	"MM_EZ_Text_Replacer_API",
-	"ProxyMM_CustomActor"
+	"ProxyMM_CustomActor",
+	"bmh_player_vphys_api"
 ]
 
 # Native libraries (e.g. DLLs) and the functions they export.

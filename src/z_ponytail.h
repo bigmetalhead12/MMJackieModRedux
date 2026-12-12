@@ -16,11 +16,7 @@ by BigMetalHead12
 #include "ultra64.h"
 #include "global.h"
 #include "gPonytailSkel.h"
-#include "verlet_physics.h"
-#include "physics_collision.h"
-#include "physics_chain.h"
-#include "physics_simulation.h"
-#include "physics_object.h"
+#include "player_vphys_api.h"
 
 
 /***********************************************************************
