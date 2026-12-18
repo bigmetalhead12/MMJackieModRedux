@@ -441,7 +441,7 @@ RECOMP_HOOK("Player_Init") void BeltStrapHook_on_player_init(Actor* thisx, PlayS
  * 
  * @param player    Player instance
  */
-u8 BeltStrapHook_IsKamaroDancing(Player* player) {
+static u8 BeltStrapHook_IsKamaroDancing(Player* player) {
     return (player->skelAnime.animation == &gPlayerAnim_alink_dance_loop);
 }
 
@@ -463,7 +463,7 @@ u8 BeltStrapHook_IsKamaroDancing(Player* player) {
  * @param play      Current playstate
  * @param player    Player instance
  */
-u8 BeltStrapHook_IsInFirstPerson(PlayState* play, Player* player) {
+static u8 BeltStrapHook_IsInFirstPerson(PlayState* play, Player* player) {
     // Only consider case when Jackie is in human form.
     if (player->transformation != PLAYER_FORM_HUMAN) {
         return 0;

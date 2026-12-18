@@ -603,7 +603,7 @@ Colliders
  * 
  * @param player    Current player instance
  */
-u8 Overcoat_IsFastRidingOrSpurring(Player* player) {
+static u8 Overcoat_IsFastRidingOrSpurring(Player* player) {
     /********************************
      Detect fast riding
     ********************************/
@@ -656,7 +656,7 @@ u8 Overcoat_IsFastRidingOrSpurring(Player* player) {
  * 
  * @param player    Player instance
  */
-u8 Overcoat_IsKamaroDancing(Player* player) {
+static u8 Overcoat_IsKamaroDancing(Player* player) {
     return (player->skelAnime.animation == &gPlayerAnim_alink_dance_loop);
 }
 
@@ -668,7 +668,7 @@ u8 Overcoat_IsKamaroDancing(Player* player) {
  *
  * @return 1 while either mount animation is playing, or 0 otherwise.
  */
-u8 Overcoat_IsMountingEpona(Player* player) {
+static u8 Overcoat_IsMountingEpona(Player* player) {
     return (player->skelAnime.animation == &gPlayerAnim_cl_uma_leftup ||
             player->skelAnime.animation == &gPlayerAnim_cl_uma_rightup);
 }
@@ -691,7 +691,7 @@ u8 Overcoat_IsMountingEpona(Player* player) {
  * @param play      Current playstate
  * @param player    Player instance
  */
-u8 Overcoat_IsInFirstPerson(PlayState* play, Player* player) {
+static u8 Overcoat_IsInFirstPerson(PlayState* play, Player* player) {
     // Only consider case when Jackie is in human form.
     if (player->transformation != PLAYER_FORM_HUMAN) {
         return 0;
@@ -735,7 +735,7 @@ u8 Overcoat_IsInFirstPerson(PlayState* play, Player* player) {
  * 
  * @param player    Player instance
  */
-u8 Overcoat_IsRolling(Player* player) {
+static u8 Overcoat_IsRolling(Player* player) {
     return (player->skelAnime.animation == &gPlayerAnim_link_normal_landing_roll_free || 
             player->skelAnime.animation == &gPlayerAnim_link_normal_landing_roll ||
             player->skelAnime.animation == &gPlayerAnim_link_fighter_landing_roll_long);
@@ -751,7 +751,7 @@ u8 Overcoat_IsRolling(Player* player) {
  * 
  * @param player    Player instance
  */
-u8 Overcoat_IsClimbingFromLedge(Player* player) {
+static u8 Overcoat_IsClimbingFromLedge(Player* player) {
     return (player->skelAnime.animation == &gPlayerAnim_link_normal_fall_up ||
             player->skelAnime.animation == &gPlayerAnim_link_normal_fall_up_free);
 }
@@ -808,7 +808,7 @@ u8 Overcoat_IsForwardStabbing(Player* player) {
  * 
  * @param player    Player instance
  */
-u8 Overcoat_IsSpinAttacking(Player* player) {
+static u8 Overcoat_IsSpinAttacking(Player* player) {
     return ((player->skelAnime.animation == &gPlayerAnim_link_fighter_rolling_kiru ||
              player->skelAnime.animation == &gPlayerAnim_link_fighter_Lrolling_kiru));
 }
@@ -865,7 +865,7 @@ u8 Overcoat_IsTakingGiantMaskOff(Player* player) {
  * 
  * @param player    Player instance
  */
-u8 Overcoat_IsSpinAttackCanceling(Player* player) {
+static u8 Overcoat_IsSpinAttackCanceling(Player* player) {
     return ((player->skelAnime.animation == &gPlayerAnim_link_fighter_power_kiru_wait_end ||
              player->skelAnime.animation == &gPlayerAnim_link_fighter_Lpower_kiru_wait_end));
 }

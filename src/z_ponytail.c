@@ -314,7 +314,7 @@ RECOMP_HOOK("Player_Init") void Ponytail_on_player_init(Actor* thisx, PlayState*
  * @param play      Current playstate
  * @param player    Player instance
  */
-u8 Ponytail_IsInFirstPerson(PlayState* play, Player* player) {
+static u8 Ponytail_IsInFirstPerson(PlayState* play, Player* player) {
     // Only consider case when Jackie is in human form.
     if (player->transformation != PLAYER_FORM_HUMAN) {
         return 0;

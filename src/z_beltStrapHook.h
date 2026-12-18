@@ -159,7 +159,8 @@ void BeltStrapHook_Destroy(Actor* thisx, PlayState* play);
 void BeltStrapHook_Update(Actor* thisx, PlayState* play);
 void BeltStrapHook_Draw(Actor* thisx, PlayState* play);
 
-u8 BeltStrapHook_IsKamaroDancing(Player* player);
-u8 BeltStrapHook_IsInFirstPerson(PlayState* play, Player* player);
+static u8 BeltStrapHook_IsFastRiding(Player* player);
+static u8 BeltStrapHook_IsKamaroDancing(Player* player);
+static u8 BeltStrapHook_IsInFirstPerson(PlayState* play, Player* player);
 
 #endif

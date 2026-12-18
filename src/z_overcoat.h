@@ -676,14 +676,13 @@ void Overcoat_Destroy(Actor* thisx, PlayState* play);
 void Overcoat_Update(Actor* thisx, PlayState* play);
 void Overcoat_Draw(Actor* thisx, PlayState* play); 
 
-u8 Overcoat_IsFastRidingOrSpurring(Player* player);
-u8 Overcoat_IsKamaroDancing(Player* player);
-u8 Overcoat_IsMountingEpona(Player* player);
-u8 Overcoat_IsInFirstPerson(PlayState* play, Player* player);
-u8 Overcoat_IsRolling(Player* player);
-u8 Overcoat_IsClimbingFromLedge(Player* player);
-u8 Overcoat_IsSpinAttacking(Player* player);
-u8 Overcoat_IsSpinAttackCanceling(Player* player);
-u8 Overcoat_IsEnteringCrouchShield(Player* player);
+static u8 Overcoat_IsFastRidingOrSpurring(Player* player);
+static u8 Overcoat_IsKamaroDancing(Player* player);
+static u8 Overcoat_IsMountingEpona(Player* player);
+static u8 Overcoat_IsInFirstPerson(PlayState* play, Player* player);
+static u8 Overcoat_IsRolling(Player* player);
+static u8 Overcoat_IsClimbingFromLedge(Player* player);
+static u8 Overcoat_IsSpinAttacking(Player* player);
+static u8 Overcoat_IsSpinAttackCanceling(Player* player);
 
 #endif

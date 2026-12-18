@@ -108,6 +108,6 @@ void Ponytail_Destroy(Actor* thisx, PlayState* play);
 void Ponytail_Update(Actor* thisx, PlayState* play);
 void Ponytail_Draw(Actor* thisx, PlayState* play);
 
-u8 Ponytail_IsInFirstPerson(PlayState* play, Player* player);
+static u8 Ponytail_IsInFirstPerson(PlayState* play, Player* player);
 
 #endif
