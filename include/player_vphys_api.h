@@ -1159,6 +1159,32 @@ PLAYER_VPHYS_IMPORT(void PhysObject_BindLimbsAndBones(PhysObject* physObj, PhysL
 
 
 /**
+ * @brief Set up the sideways connections between neighboring phys chains of a physics object.
+ *
+ * Each connection joins two phys limbs in the same row of neighboring chains. Their positions in the
+ * default pose determine how far apart they can stretch, with more stretch allowed toward the bottom
+ * of the chains.
+ *
+ * Distances are stored at the model's original size. PhysSim_SolveFrame applies the actor's scale
+ * when solving the sideways distance limit at each substep.
+ *
+ * Call after PhysObject_Init so that every phys limb has its default_jointPos assigned.
+ *
+ * @param physObj           Physics object whose phys chains and phys limbs are already initialized
+ * @param connections       Actor-owned array that will store the sideways connections
+ * @param maxConnections    Maximum number of entries that fit in connections
+ * @param sideRowCount      Max number of unpinned rows to connect per chain pair (or 0 to use all shared rows)
+ * @param baseSlack         Base extra stretch allowed on every sideways connection
+ * @param rowSlack          Extra stretch added for each row moving down the chains
+ * @param wrapAround        Set to 1 to connect the last chain back to the first (closed skirt), or 0 to leave
+ *                          an opening between them (open coat)
+ *
+ * @return Number of sideways connections written to connections
+ */
+PLAYER_VPHYS_IMPORT(s16 PhysObject_InitSideConnections(PhysObject* physObj, PhysSideConnection connections[], \
+    s16 maxConnections, s16 sideRowCount, f32 baseSlack, f32 rowSlack, u8 wrapAround))
+
+/**
  * @brief Initialize the physics object's skeleton root, phys limbs, and phys bones.
  *
  * Call after assigning the object's model definition and arrays, setting the actor's scale, and initializing the 

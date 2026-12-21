@@ -528,59 +528,6 @@ static const PhysLimbChain cloth_chains[OVERCOAT_CHAIN_COUNT] = {
 static PhysSideConnection overcoat_sideConnections[OVERCOAT_SIDE_CONNECTION_COUNT];
 
 
-/**
- * @brief Set up the sideways connections between neighboring overcoat chains.
- *
- * Each connection joins two phys limbs in the same row of neighboring chains. Their positions in the 
- * default pose determine how far apart they can stretch, with more stretch allowed toward the bottom 
- * of the coat.
- *
- * Distances are stored at the model's original size. PhysSim_SolveFrame applies the actor's scale
- * when solving the sideways distance limit at each substep.
- *
- * @param gPhysLimbs    Overcoat's array of phys limb pointers
- */
-static void Overcoat_InitSideConnections(PhysLimb* gPhysLimbs[]) {
-    int connectionIndex = 0;
-
-    // Stop at the last neighboring pair so the front opening stays open.
-    for (int chain = 0; chain < OVERCOAT_CHAIN_COUNT - 1; chain++) {
-        Vec3f defaultPosA = { 0.f, 0.f, 0.f };
-        Vec3f defaultPosB = { 0.f, 0.f, 0.f };
-
-        for (int row = 0; row <= OVERCOAT_SIDE_ROW_COUNT; row++) {
-            s16 limbA = cloth_chains[chain].startLimb + row;
-            s16 limbB = cloth_chains[chain + 1].startLimb + row;
-            Vec3s offsetA = gPhysLimbs[limbA]->default_jointPos;
-            Vec3s offsetB = gPhysLimbs[limbB]->default_jointPos;
-
-            // Each default joint position is relative to its parent. Add the offsets through this 
-            // row to get both positions relative to the root.
-            defaultPosA.x += offsetA.x;
-            defaultPosA.y += offsetA.y;
-            defaultPosA.z += offsetA.z;
-            defaultPosB.x += offsetB.x;
-            defaultPosB.y += offsetB.y;
-            defaultPosB.z += offsetB.z;
-
-            // The pinned anchors contribute to the positions of all rows below them, but the anchors 
-            // themselves do not need a sideways connection.
-            if (row == 0) {
-                continue;
-            }
-
-            f32 restDistance = Math_Vec3f_DistXYZ(&defaultPosA, &defaultPosB);
-            f32 allowedStretch = 1.f + OVERCOAT_SIDE_BASE_SLACK + row * OVERCOAT_SIDE_ROW_SLACK;
-
-            PhysSideConnection* connection = &overcoat_sideConnections[connectionIndex++];
-            connection->limbA = limbA;
-            connection->limbB = limbB;
-            connection->maxDistance = restDistance * allowedStretch;
-        }
-    }
-}
-
-
 /*
 =================
 Colliders
@@ -1446,7 +1393,10 @@ void Overcoat_Init(Actor* thisx, PlayState* play) {
         PhysObject_Init(&this->physics, &this->actor, &player->actor, this->skelAnime.jointTable, 
             player->bodyPartsPos[PLAYER_BODYPART_HEAD], gOvercoatPhysPlayer.curr_vel);
 
-        Overcoat_InitSideConnections(this->physics.physLimbs);
+        // Set up sideways connections between neighboring chains (0 = leave the front opening open).
+        PhysObject_InitSideConnections(&this->physics, overcoat_sideConnections,
+            OVERCOAT_SIDE_CONNECTION_COUNT, OVERCOAT_SIDE_ROW_COUNT,
+            OVERCOAT_SIDE_BASE_SLACK, OVERCOAT_SIDE_ROW_SLACK, 0);
     }
 }
 
