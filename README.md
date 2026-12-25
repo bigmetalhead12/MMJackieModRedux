@@ -12,17 +12,17 @@ This mod also contains a unique element: **real-time physics** for an alternativ
 
 [![Watch demo on youtube](https://img.youtube.com/vi/HPN09zgFMZE/hqdefault.jpg)](https://www.youtube.com/watch?v=HPN09zgFMZE)
 
-# Update (2.5.0)
-1. Proper verticality has been implemented to the physics. Physics actors should now react properly to Jackie's vertical movement.
-2. Improved clipping issue for certain animations.
-3. Waving animation's height has been adjusted to match Jackie's height.
-4. Some dialogue fixes for Jackie's custom dialogue.
+# Update (3.0.0)
+1. Moved the real-time physics system out into the standalone [Player Verlet Physics API](https://github.com/bigmetalhead12/MMPlayerVerletPhysAPI) (**__now required as a dependency__**).
+2. Minor animation reset settings, audio, and dialogue bug fixes.
 
 # Installation
+This mod requires the **[Player Verlet Physics API](https://github.com/bigmetalhead12/MMPlayerVerletPhysAPI)** (along with its other Thunderstore dependencies: Magemods' Audio API ([original](https://github.com/magemods/mm-audio-api)/[modified](https://thunderstore.io/c/zelda-64-recompiled/p/MAA/Audio_API/)), [EZ Text Replacer API](https://thunderstore.io/c/zelda-64-recompiled/p/LT_Schmiddy/EZ_Text_Replacer_API/), and [ProxySaw's Custom Actor API](https://thunderstore.io/c/zelda-64-recompiled/p/ProxyMM/CustomActor/)).
+
 To install this mod, follow the instructions:
-1. Download the NRM file
-2. Open MM Recomp and select the Mods page
-3. Click and drag the downloaded NRM file into the game.
+1. Download the NRM file for this mod and its required dependencies.
+2. Open MM Recomp and select the Mods page.
+3. Click and drag the downloaded NRM files into the game.
 
 # Toggleable Features
 This mod gives you control over which features to activate or deactivate. After installing the NRM file into your Majora's Mask Recomp, you can toggle on/off the following features before starting the game:
@@ -45,15 +45,16 @@ This mod contains the following components:
 * [Model Modding](docs/MODEL.md)
 * [Audio (voice) replacement](https://github.com/bigmetalhead12/MMJackieModRedux/blob/main/docs/AUDIOREPLACEMENT.md)
 * [Text Replacement](docs/TEXTREPLACEMENT.md)
-* [Real-Time Physics (for ponytail)](docs/VERLETINTEGRATION.md)
+* [Real-Time Physics (Player VPhys Documentation)](https://bigmetalhead12.github.io/docs/PlayerVPhysAPI/)
 
-# Upcoming Physics API
-I am almost done cleaning up and organizing the physics code in this mod. Once that is finished, I plan to turn it into a separate API so other modders can easily add real-time physics to their own custom player models, too.
+# Player Verlet Physics API (Player VPhys)
+The real-time physics system from this mod is now available as a standalone API so other modders can add hair, cloth, and other accessory physics to their own custom player models.
+
+* [**Player Verlet Physics API (Player VPhys)**](https://github.com/bigmetalhead12/MMPlayerVerletPhysAPI)
+* [**Player VPhys Documentation**](https://bigmetalhead12.github.io/docs/PlayerVPhysAPI/)
 
 # What's Missing
 * Fixing how some masks sit on Jackie's face
-* Polishing minor coat clipping in a few specific animations
-* Finishing the documentation
 
 # Acknowledgements and Thanks
 This project could not have been possible without the help of the MM Recomp and Zelda Decompilation communities. I would also like to specifically thank the following people:
