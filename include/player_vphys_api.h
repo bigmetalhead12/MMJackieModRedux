@@ -113,7 +113,7 @@ PLAYER_VPHYS_IMPORT(void Verlet_UpdatePhysPlayerVelocity(PhysPlayer* target_play
  * Note: Currently, this function does not do much aside from applying gravity to the net force.
  * 
  * @param target_player     Phys player object representing player that is used for Verlet Integration
- * @param player            Player actor to take gravity from
+ * @param grav_force        Gravity force being applied to target player
  * @param net_force         Net force on player (currently only taking gravity)
  */
 PLAYER_VPHYS_IMPORT(void Verlet_CalcNetForce(PhysPlayer* target_player, f32 grav_force, Vec3f* net_force))
@@ -213,7 +213,7 @@ PLAYER_VPHYS_IMPORT(void Verlet_BoneConstraint(PhysBone* target_bone))
 
 // Chain of phys limbs
 typedef struct {
-    s16 startLimb;              // Index of chain’s first pinned limb, excluding the shared root
+    s16 startLimb;              // Index value for first pinned limb of chain (excluding shared root limb)
     s16 limbCount;              // Number of limbs in the chain, including that pinned limb
     s16 startBone;              // Index of the bone connecting the shared root to the pinned limb
     f32 outwardForwardScale;    // Contribution of the forward axis. Positive = forward, negative = backward.
@@ -1426,7 +1426,7 @@ PLAYER_VPHYS_IMPORT(void CustomMath_Vec3s_Scale_ToVec3f(Vec3s* target, f32 scale
 
 
 /**
- * @brief Rotates a 3D float vector around the X axis by a 16-bit binary angle
+ * @brief Rotates a 3D s16 vector around the X axis by a 16-bit binary angle
  *
  * Applies a standard right-handed X-axis (pitch) rotation in the YZ plane and cast in s16 while leaving the X 
  * component unchanged.

@@ -8,7 +8,7 @@
 id = "jackie_redux_mod"
 
 # Version of this mod.
-version = "2.6.0"
+version = "3.0.0"
 
 # The name that will show up for this mod in the mod menu. This should be human readable.
 display_name = "Jackie Quilt Redux Mod"
@@ -17,7 +17,7 @@ display_name = "Jackie Quilt Redux Mod"
 description =  """
 A mod that replaces Link with Jackie from Eternal Return.
 
-This mod contains an alternative hair style and Cadet costume that use real-time physics.
+This mod contains an alternative hairstyle and Cadet costume that use real-time physics.
 
 NOTE: This mod does not use Neirn's Player Model Manager, so there may be compatibility issues with it if you have it enabled.
 
@@ -35,7 +35,7 @@ authors = [ "Bigmetalhead12" ]
 game_id = "mm"
 
 # Minimum version of the target recomp (e.g. Zelda 64: Recompiled) that this mod can run on.
-minimum_recomp_version = "1.2.0"
+minimum_recomp_version = "1.2.2"
 
 # Dependency mods. Each entry is the mod's ID and then an optional minimum version of the dependency mod.
 dependencies = [
